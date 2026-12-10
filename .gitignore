@@ -8,3 +8,4 @@ Thumbs.db
 !*.example
 privado/
 dados-pessoais/
+.vercel
