@@ -1,6 +1,5 @@
-/* Estado do app, persistido no localStorage. Simula o back-end. */
+/* Estado do app conectado ao Supabase (Postgres + Auth + Storage + RLS). */
 (function (LP) {
-  const KEY = 'largados-perdidos:v9';
   const STATUS = {
     disponivel: { nome: 'Disponível', cls: 'st-ok' },
     solicitado: { nome: 'Solicitado', cls: 'st-wait' },
@@ -16,58 +15,20 @@
   LP.STATUS = STATUS;
   LP.DESTINOS = DESTINOS;
 
-  let state;
-
-  /* Hash simples (cyrb53) só para não guardar a senha em texto puro no navegador.
-     Num sistema com servidor, a senha seria verificada no back-end. */
-  function hash(str) {
-    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-    for (let i = 0; i < str.length; i++) {
-      const ch = str.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  if (!window.supabase || !LP.SUPABASE || !LP.SUPABASE.url || !LP.SUPABASE.key) {
+    throw new Error('Configuração do Supabase ausente.');
   }
+  const sb = window.supabase.createClient(LP.SUPABASE.url, LP.SUPABASE.key);
 
-  function contasIniciais() {
-    const c = {};
-    LP.CONTAS_GESTOR.forEach(function (g) {
-      c[g.email] = { nome: g.nome, email: g.email, matricula: g.matricula, setor: g.setor, perfil: 'gestor', hash: hash(g.email + ':' + g.senha) };
-    });
-    return c;
-  }
+  const state = {
+    itens: [],
+    config: JSON.parse(JSON.stringify(LP.CONFIG_PADRAO)),
+    sessao: null,
+    carregado: false
+  };
 
-  function fresh() {
-    return {
-      itens: LP.seedItens(),
-      config: JSON.parse(JSON.stringify(LP.CONFIG_PADRAO)),
-      sessao: null,
-      contas: contasIniciais(),
-      seq: 43,
-      interesses: {}
-    };
-  }
-
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* cota cheia: segue em memória */ }
-  }
-
-  function load() {
-    try {
-      const raw = localStorage.getItem(KEY);
-      state = raw ? JSON.parse(raw) : fresh();
-    } catch (e) {
-      state = fresh();
-    }
-    if (!state.config) state.config = JSON.parse(JSON.stringify(LP.CONFIG_PADRAO));
-    if (!Array.isArray(state.config.categorias) || !state.config.categorias.length) {
-      state.config.categorias = JSON.parse(JSON.stringify(LP.CATEGORIAS));
-    }
-    verificarPrazos();
-  }
+  let lastSyncAt = 0;
+  let syncInFlight = null;
 
   /* ---------- utilidades ---------- */
   const fmtData = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -121,33 +82,23 @@
     return Math.round((lim - hoje) / LP.DAY);
   };
 
-  /* RF17 + RNF06: rotina que marca itens vencidos como "Abandonado".
-     No sistema real roda sozinha uma vez por dia; aqui roda ao abrir o app e de hora em hora. */
-  function verificarPrazos() {
-    let mudou = 0;
-    state.itens.forEach(function (it) {
-      if (it.status === 'disponivel' && LP.diasRestantes(it) < 0) {
-        it.status = 'abandonado';
-        it.abandonadoEm = LP.dataLimite(it);
-        it.log.push({ acao: 'Prazo vencido', de: 'Disponível', para: 'Abandonado', quem: 'Sistema', em: LP.dataLimite(it) });
-        mudou++;
-      }
-    });
-    state.config.ultimaVerificacao = new Date().toISOString();
-    save();
-    return mudou;
-  }
-
   function find(id) {
     return state.itens.find(function (i) { return i.id === id; });
   }
 
-  function pushLog(item, acao, de, para, quem) {
-    item.log.push({ acao: acao, de: de, para: para, quem: quem, em: new Date().toISOString() });
-  }
-
   function isGestor() {
     return !!(state.sessao && state.sessao.perfil === 'gestor');
+  }
+
+  function traduzirErro(err) {
+    const raw = (err && err.message) ? String(err.message) : String(err || '');
+    if (/invalid login credentials/i.test(raw)) return 'E-mail ou senha incorretos.';
+    if (/user already registered/i.test(raw)) return 'Já existe uma conta com este e-mail. Tente entrar.';
+    if (/password should be at least/i.test(raw)) return 'A senha precisa ter pelo menos 6 caracteres.';
+    if (/rate limit/i.test(raw)) return 'Muitas tentativas seguidas. Aguarde um momento e tente novamente.';
+    if (/email not confirmed/i.test(raw)) return 'Confirme seu e-mail antes de entrar.';
+    if (/failed to fetch|networkerror|load failed/i.test(raw)) return 'Sem conexão com o servidor. Verifique sua internet e tente novamente.';
+    return raw || 'Erro inesperado ao falar com o servidor.';
   }
 
   function slugCategoria(nome) {
@@ -160,149 +111,413 @@
     return base + '-' + i;
   }
 
+  /* ---------- mapeamento DB -> estado das telas ---------- */
+  function mapConfig(row) {
+    if (!row) return JSON.parse(JSON.stringify(LP.CONFIG_PADRAO));
+    return {
+      prazoDias: Number(row.prazo_dias) || LP.CONFIG_PADRAO.prazoDias,
+      horario: row.horario || LP.CONFIG_PADRAO.horario,
+      localRetirada: row.local_retirada || LP.CONFIG_PADRAO.localRetirada,
+      criterios: Array.isArray(row.criterios) && row.criterios.length ? row.criterios : LP.CONFIG_PADRAO.criterios.slice(),
+      categorias: Array.isArray(row.categorias) && row.categorias.length ? row.categorias : JSON.parse(JSON.stringify(LP.CATEGORIAS)),
+      destinatarios: [],
+      ultimaVerificacao: row.ultima_verificacao || null
+    };
+  }
+
+  function mapItem(row, aud, recusasList, sessao) {
+    const g = !!(sessao && sessao.perfil === 'gestor');
+    const it = {
+      id: row.id,
+      nome: row.nome,
+      categoria: row.categoria,
+      descricao: row.descricao,
+      local: row.local,
+      achadoEm: row.achado_em,
+      entrada: row.entrada,
+      abandonadoEm: row.abandonado_em || null,
+      foto: row.sensivel ? null : (row.foto || null),
+      sensivel: !!row.sensivel,
+      status: row.status,
+      cadastradoPor: null,
+      log: (g && aud && Array.isArray(aud.log)) ? aud.log : []
+    };
+
+    if (g && aud && aud.cadastrado_por) {
+      it.cadastradoPor = aud.cadastrado_por;
+    } else if (sessao && row.cadastrado_por_id === sessao.id) {
+      it.cadastradoPor = { nome: sessao.nome, matricula: sessao.matricula };
+    }
+
+    if (row.status === 'solicitado') {
+      if (g && aud && aud.solicitacao) {
+        it.solicitacao = aud.solicitacao;
+      } else if (sessao && row.solicitante_id === sessao.id) {
+        it.solicitacao = {
+          nome: sessao.nome,
+          matricula: sessao.matricula,
+          email: sessao.email,
+          em: row.solicitacao_em,
+          estado: row.solicitacao_estado,
+          tipo: row.solicitacao_tipo,
+          statusOrigem: row.solicitacao_origem
+        };
+      } else {
+        it.solicitacao = {
+          em: row.solicitacao_em,
+          estado: row.solicitacao_estado,
+          tipo: row.solicitacao_tipo,
+          statusOrigem: row.solicitacao_origem
+        };
+      }
+    }
+
+    if (g && aud && aud.devolucao) {
+      it.devolucao = aud.devolucao;
+    } else if (sessao && row.solicitante_id === sessao.id && row.devolvido_em) {
+      it.devolucao = {
+        nome: sessao.nome,
+        matricula: sessao.matricula,
+        em: row.devolvido_em,
+        tipo: row.devolucao_tipo || 'retirada'
+      };
+    }
+
+    if (g && aud && aud.destinacao) {
+      it.destinacao = aud.destinacao;
+    } else if (row.destinado_em) {
+      it.destinacao = {
+        tipo: row.destinacao_tipo || 'doacao',
+        em: row.destinado_em
+      };
+    }
+
+    if (recusasList && recusasList.length) {
+      it.historicoRecusas = recusasList.map(function (r) {
+        return {
+          nome: r.solicitante_nome,
+          matricula: r.solicitante_matricula,
+          email: r.solicitante_email,
+          tipo: r.tipo,
+          motivo: r.motivo,
+          em: r.solicitado_em,
+          recusadaEm: r.recusada_em,
+          gestor: r.gestor_nome
+        };
+      });
+    }
+    return it;
+  }
+
+  async function loadPerfil(user) {
+    if (!user) return null;
+    const res = await sb.from('perfis').select('id, nome, email, matricula, perfil, setor').eq('id', user.id).maybeSingle();
+    if (res.error) throw res.error;
+    return res.data || null;
+  }
+
+  async function sync() {
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = (async function () {
+      const s = state.sessao;
+      const g = !!(s && s.perfil === 'gestor');
+
+      const reqs = [
+        sb.from('config').select('prazo_dias, horario, local_retirada, criterios, categorias, ultima_verificacao').eq('id', 1).maybeSingle(),
+        sb.from('itens').select('*').order('entrada', { ascending: false })
+      ];
+      if (g) {
+        reqs.push(sb.from('itens_auditoria').select('item_id, cadastrado_por, solicitacao, devolucao, destinacao, log'));
+        reqs.push(sb.from('recusas').select('*').order('recusada_em', { ascending: true }));
+      } else if (s) {
+        reqs.push(sb.from('recusas').select('*').order('recusada_em', { ascending: true }));
+      }
+
+      const results = await Promise.all(reqs);
+      const cfgRes = results[0];
+      const itensRes = results[1];
+      if (cfgRes.error) throw cfgRes.error;
+      if (itensRes.error) throw itensRes.error;
+
+      const audMap = {};
+      const recMap = {};
+      if (g) {
+        if (results[2].error) throw results[2].error;
+        if (results[3].error) throw results[3].error;
+        (results[2].data || []).forEach(function (a) { audMap[a.item_id] = a; });
+        (results[3].data || []).forEach(function (r) {
+          if (!recMap[r.item_id]) recMap[r.item_id] = [];
+          recMap[r.item_id].push(r);
+        });
+      } else if (s) {
+        if (results[2].error) throw results[2].error;
+        (results[2].data || []).forEach(function (r) {
+          if (!recMap[r.item_id]) recMap[r.item_id] = [];
+          recMap[r.item_id].push(r);
+        });
+      }
+
+      state.config = mapConfig(cfgRes.data);
+      state.itens = (itensRes.data || []).map(function (row) {
+        return mapItem(row, audMap[row.id], recMap[row.id], s);
+      });
+      lastSyncAt = Date.now();
+      return state;
+    })();
+
+    try {
+      return await syncInFlight;
+    } finally {
+      syncInFlight = null;
+    }
+  }
+
+  async function syncIfStale(ms) {
+    if (!state.carregado) return false;
+    if (Date.now() - lastSyncAt < (ms || 15000)) return false;
+    await sync();
+    return true;
+  }
+
+  async function load() {
+    try {
+      const sessRes = await sb.auth.getSession();
+      const user = sessRes.data && sessRes.data.session && sessRes.data.session.user;
+      if (user) {
+        state.sessao = await loadPerfil(user);
+      } else {
+        state.sessao = null;
+      }
+      await sync();
+    } finally {
+      state.carregado = true;
+    }
+
+    sb.auth.onAuthStateChange(function (event) {
+      if (event === 'SIGNED_OUT') {
+        state.sessao = null;
+      }
+    });
+  }
+
+  /* Pré-processamento via <canvas>: redimensiona (máx. 1280px), comprime em JPEG e remove metadados EXIF/GPS (RNF05/RNF09). */
+  function preprocessarImagem(dataUrl) {
+    return new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined' || typeof Image === 'undefined') {
+        reject(new Error('Ambiente sem suporte a processamento de imagem.'));
+        return;
+      }
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const max = 1280;
+          const w = img.naturalWidth || img.width || 1;
+          const h = img.naturalHeight || img.height || 1;
+          const k = Math.min(1, max / Math.max(w, h));
+          const cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(w * k));
+          cv.height = Math.max(1, Math.round(h * k));
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.drawImage(img, 0, 0, cv.width, cv.height);
+          if (cv.toBlob) {
+            cv.toBlob(function (blob) {
+              if (!blob) reject(new Error('Falha ao comprimir a imagem.'));
+              else resolve({ blob: blob, mime: 'image/jpeg', ext: 'jpg' });
+            }, 'image/jpeg', 0.82);
+          } else {
+            const out = cv.toDataURL('image/jpeg', 0.82);
+            const m = out.match(/^data:(image\/jpeg);base64,(.+)$/i);
+            const bin = atob(m[2]);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            resolve({ blob: new Blob([bytes], { type: 'image/jpeg' }), mime: 'image/jpeg', ext: 'jpg' });
+          }
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = function () {
+        reject(new Error('Imagem inválida ou formato não suportado. Use JPG, PNG ou WebP.'));
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  /* LGPD + RNF05: itens sensíveis nunca enviam foto para o bucket público; fotos válidas passam por <canvas> antes do upload. */
+  async function uploadFoto(dataUrl, sensivel) {
+    if (sensivel || !dataUrl) return null;
+    if (typeof dataUrl === 'string' && dataUrl.indexOf('data:image/') !== 0) return dataUrl;
+    const m = String(dataUrl).match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i);
+    if (!m) throw new Error('Formato de imagem inválido. Use JPG, PNG ou WebP.');
+    const proc = await preprocessarImagem(dataUrl);
+    if (proc.blob.size > 13 * 1024 * 1024) throw new Error('A foto excede o limite de 13 MB.');
+    const uid = (state.sessao && state.sessao.id) || 'anon';
+    const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + proc.ext;
+    const up = await sb.storage.from('itens-fotos').upload(path, proc.blob, { contentType: proc.mime, upsert: false });
+    if (up.error) throw new Error('Não foi possível enviar a foto: ' + traduzirErro(up.error));
+    const pub = sb.storage.from('itens-fotos').getPublicUrl(path);
+    return pub.data.publicUrl;
+  }
+
   LP.store = {
+    client: sb,
     load: load,
+    sync: sync,
+    syncIfStale: syncIfStale,
     get state() { return state; },
-    reset: function () {
-      const sessao = state && state.sessao;
-      state = fresh();
-      state.sessao = sessao;
-      verificarPrazos();
-    },
-    verificarPrazos: verificarPrazos,
     item: find,
 
-    conta: function (email) { return state.contas[email.toLowerCase()] || null; },
-
-    /* RF01: e-mail institucional + senha. Devolve a conta ou null. */
-    autenticar: function (email, senha) {
-      const c = state.contas[email.toLowerCase()];
-      if (!c || c.hash !== hash(c.email + ':' + senha)) return null;
-      state.sessao = { nome: c.nome, email: c.email, matricula: c.matricula, perfil: c.perfil, setor: c.setor };
-      save();
-      return state.sessao;
+    /* RF01: e-mail institucional + senha via Supabase Auth */
+    autenticar: async function (email, senha) {
+      const emailNorm = String(email || '').trim().toLowerCase();
+      const res = await sb.auth.signInWithPassword({ email: emailNorm, password: senha });
+      if (res.error) return { ok: false, error: traduzirErro(res.error) };
+      const perfil = await loadPerfil(res.data.user);
+      if (!perfil) {
+        await sb.auth.signOut();
+        return { ok: false, error: 'Perfil da conta não encontrado. Contate a secretaria.' };
+      }
+      state.sessao = perfil;
+      await sync();
+      return { ok: true, sessao: perfil };
     },
 
-    criarConta: function (dados) {
-      const email = dados.email.toLowerCase();
-      state.contas[email] = { nome: dados.nome, email: email, matricula: dados.matricula, perfil: 'usuario', hash: hash(email + ':' + dados.senha) };
-      return this.autenticar(email, dados.senha);
+    criarConta: async function (dados) {
+      const emailNorm = String(dados.email || '').trim().toLowerCase();
+      const res = await sb.auth.signUp({
+        email: emailNorm,
+        password: dados.senha,
+        options: { data: { nome: dados.nome, matricula: dados.matricula } }
+      });
+      if (res.error) return { ok: false, error: traduzirErro(res.error) };
+      if (!res.data.session || !res.data.user) {
+        return { ok: false, error: 'Conta criada, mas o servidor pediu confirmação por e-mail.' };
+      }
+      let perfil = await loadPerfil(res.data.user);
+      if (!perfil) {
+        const ins = await sb.from('perfis').upsert({
+          id: res.data.user.id,
+          nome: dados.nome,
+          email: emailNorm,
+          matricula: dados.matricula,
+          perfil: 'usuario'
+        });
+        if (ins.error) return { ok: false, error: traduzirErro(ins.error) };
+        perfil = await loadPerfil(res.data.user);
+      }
+      state.sessao = perfil;
+      await sync();
+      return { ok: true, sessao: perfil };
     },
 
-    sair: function () { state.sessao = null; save(); },
+    sair: async function () {
+      await sb.auth.signOut();
+      state.sessao = null;
+      await sync();
+    },
 
     /* RF03 + RF04 */
-    cadastrar: function (dados) {
-      const id = 'LP-' + String(state.seq++).padStart(4, '0');
-      const quem = state.sessao || LP.USUARIOS.aluno;
-      const item = {
-        id: id,
-        nome: dados.nome, categoria: dados.categoria, descricao: dados.descricao,
-        local: dados.local, achadoEm: dados.achadoEm, entrada: new Date().toISOString(),
-        foto: dados.foto || null, sensivel: !!dados.sensivel,
-        status: 'disponivel',
-        cadastradoPor: { nome: quem.nome, matricula: quem.matricula },
-        log: []
-      };
-      pushLog(item, 'Item cadastrado', null, 'Disponível', quem.nome);
-      state.itens.unshift(item);
-      save();
-      return item;
+    cadastrar: async function (dados) {
+      const sensivel = !!dados.sensivel || dados.categoria === 'documentos';
+      const fotoUrl = await uploadFoto(dados.foto, sensivel);
+      const res = await sb.rpc('cadastrar_item', {
+        p_nome: dados.nome,
+        p_categoria: dados.categoria,
+        p_descricao: dados.descricao,
+        p_local: dados.local,
+        p_achado_em: dados.achadoEm,
+        p_foto: fotoUrl,
+        p_sensivel: sensivel
+      });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return find(res.data) || { id: res.data };
     },
 
     /* RF10 + RF11 + RF19 */
-    solicitar: function (id) {
-      const it = find(id);
-      const u = state.sessao || LP.USUARIOS.aluno;
-      if (!it || (it.status !== 'disponivel' && it.status !== 'abandonado')) return false;
-      const origem = it.status;
-      const tipo = origem === 'abandonado' ? 'reaproveitamento' : 'retirada';
-      it.status = 'solicitado';
-      it.solicitacao = {
-        nome: u.nome, matricula: u.matricula, email: u.email,
-        em: new Date().toISOString(), estado: 'pendente',
-        tipo: tipo, statusOrigem: origem
-      };
-      pushLog(it, tipo === 'reaproveitamento' ? 'Reaproveitamento solicitado' : 'Retirada solicitada', STATUS[origem].nome, 'Solicitado', u.nome);
-      save();
-      return true;
+    solicitar: async function (id) {
+      const res = await sb.rpc('solicitar_item', { p_item_id: id });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
 
-    cancelarSolicitacao: function (id) {
-      const it = find(id);
-      if (!it || it.status !== 'solicitado') return;
-      const origem = (it.solicitacao && it.solicitacao.statusOrigem) || 'disponivel';
-      pushLog(it, 'Solicitação cancelada', 'Solicitado', STATUS[origem].nome, it.solicitacao.nome);
-      it.status = origem;
-      delete it.solicitacao;
-      save();
+    cancelarSolicitacao: async function (id) {
+      const res = await sb.rpc('cancelar_solicitacao', { p_item_id: id });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
 
     /* RF12 + RF13 */
-    aprovar: function (id) {
-      const it = find(id);
-      const ehReap = it.solicitacao && it.solicitacao.tipo === 'reaproveitamento';
-      it.solicitacao.estado = 'aprovada';
-      pushLog(it, ehReap ? 'Reaproveitamento aprovado' : 'Solicitação aprovada', 'Solicitado', 'Solicitado', state.sessao.nome);
-      save();
+    aprovar: async function (id) {
+      const res = await sb.rpc('aprovar_solicitacao', { p_item_id: id });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
-    recusar: function (id, motivo) {
-      const it = find(id);
-      const origem = (it.solicitacao && it.solicitacao.statusOrigem) || 'disponivel';
-      const agora = new Date().toISOString();
-      pushLog(it, 'Solicitação recusada: ' + motivo, 'Solicitado', STATUS[origem].nome, state.sessao.nome);
-      it.historicoRecusas = (it.historicoRecusas || []).concat([Object.assign({}, it.solicitacao, { motivo: motivo, recusadaEm: agora })]);
-      delete it.solicitacao;
-      it.status = origem;
-      save();
+
+    recusar: async function (id, motivo) {
+      const res = await sb.rpc('recusar_solicitacao', { p_item_id: id, p_motivo: motivo });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
 
     /* RF14 + RF15 + RF19 */
-    devolver: function (id, dados) {
-      const it = find(id);
-      const de = STATUS[it.status].nome;
-      const agora = new Date().toISOString();
-      const ehReap = !!(it.solicitacao && it.solicitacao.tipo === 'reaproveitamento');
-      it.devolucao = {
-        nome: dados.nome, matricula: dados.matricula, criterio: dados.criterio, obs: dados.obs || '',
-        em: agora, gestor: state.sessao.nome, tipo: ehReap ? 'reaproveitamento' : 'retirada'
-      };
-      if (ehReap) {
-        it.destinacao = {
-          tipo: 'reaproveitamento',
-          destinatario: dados.nome + ' · ' + dados.matricula,
-          justificativa: dados.obs || 'Reaproveitamento solicitado pelo catálogo de abandonados',
-          em: agora,
-          gestor: state.sessao.nome
-        };
-        it.status = 'destinado';
-        pushLog(it, 'Reaproveitamento entregue (' + dados.criterio + ')', de, 'Destinado', state.sessao.nome);
-      } else {
-        it.status = 'devolvido';
-        pushLog(it, 'Devolução registrada (' + dados.criterio + ')', de, 'Devolvido', state.sessao.nome);
-      }
-      save();
+    devolver: async function (id, dados) {
+      const res = await sb.rpc('registrar_devolucao', {
+        p_item_id: id,
+        p_nome: dados.nome,
+        p_matricula: dados.matricula,
+        p_criterio: dados.criterio,
+        p_obs: dados.obs || ''
+      });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
 
     /* RF20 */
-    destinar: function (id, dados) {
-      const it = find(id);
-      it.destinacao = {
-        tipo: dados.tipo, destinatario: dados.destinatario, justificativa: dados.justificativa,
-        em: dados.data, gestor: state.sessao.nome
-      };
-      it.status = 'destinado';
-      pushLog(it, 'Destinação: ' + DESTINOS[dados.tipo].nome.toLowerCase(), 'Abandonado', 'Destinado', state.sessao.nome);
-      save();
+    destinar: async function (id, dados) {
+      const res = await sb.rpc('registrar_destinacao', {
+        p_item_id: id,
+        p_tipo: dados.tipo,
+        p_destinatario: dados.destinatario || '',
+        p_justificativa: dados.justificativa,
+        p_data: dados.data
+      });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
     },
 
-    salvarConfig: function (patch) {
-      Object.assign(state.config, patch);
-      save();
+    /* RF16 */
+    salvarConfig: async function (patch) {
+      const update = {};
+      if (patch.prazoDias !== undefined) update.prazo_dias = patch.prazoDias;
+      if (patch.horario !== undefined) update.horario = patch.horario;
+      if (patch.localRetirada !== undefined) update.local_retirada = patch.localRetirada;
+      if (patch.criterios !== undefined) update.criterios = patch.criterios;
+      if (patch.categorias !== undefined) update.categorias = patch.categorias;
+      const res = await sb.from('config').update(update).eq('id', 1);
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+    },
+
+    /* RF17 + RNF06: pg_cron roda diariamente; o gestor também pode acionar sob demanda */
+    verificarPrazos: async function () {
+      if (!isGestor()) return 0;
+      const res = await sb.rpc('verificar_prazos');
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return Number(res.data) || 0;
     },
 
     /* RF05: categorias editáveis pelo gestor */
-    adicionarCategoria: function (nome) {
+    adicionarCategoria: async function (nome) {
       if (!isGestor()) return { ok: false, error: 'Apenas o gestor pode editar categorias.' };
       const limpo = String(nome || '').trim();
       if (!limpo) return { ok: false, error: 'Informe o nome da categoria.' };
@@ -312,71 +527,71 @@
       const paleta = LP.CAT_PALETA || [{ cor: '#ECEFEA', tinta: '#4F5E53' }];
       const tom = paleta[state.config.categorias.length % paleta.length];
       const cat = { id: slugCategoria(limpo), nome: limpo, cor: tom.cor, tinta: tom.tinta };
-      const idxOutros = state.config.categorias.findIndex(function (c) { return c.id === 'outros'; });
-      if (idxOutros >= 0) state.config.categorias.splice(idxOutros, 0, cat);
-      else state.config.categorias.push(cat);
-      save();
+      const novas = state.config.categorias.slice();
+      const idxOutros = novas.findIndex(function (c) { return c.id === 'outros'; });
+      if (idxOutros >= 0) novas.splice(idxOutros, 0, cat);
+      else novas.push(cat);
+      await this.salvarConfig({ categorias: novas });
       return { ok: true, cat: cat };
     },
 
-    renomearCategoria: function (id, novoNome) {
+    renomearCategoria: async function (id, novoNome) {
       if (!isGestor()) return { ok: false, error: 'Apenas o gestor pode editar categorias.' };
       const limpo = String(novoNome || '').trim();
       if (!limpo) return { ok: false, error: 'Informe o nome da categoria.' };
-      const cat = state.config.categorias.find(function (c) { return c.id === id; });
-      if (!cat) return { ok: false, error: 'Categoria não encontrada.' };
+      const existe = state.config.categorias.find(function (c) { return c.id === id; });
+      if (!existe) return { ok: false, error: 'Categoria não encontrada.' };
       if (state.config.categorias.some(function (c) { return c.id !== id && c.nome.toLowerCase() === limpo.toLowerCase(); })) {
         return { ok: false, error: 'Já existe uma categoria com esse nome.' };
       }
-      cat.nome = limpo;
-      save();
-      return { ok: true, cat: cat };
+      const novas = state.config.categorias.map(function (c) {
+        return c.id === id ? Object.assign({}, c, { nome: limpo }) : c;
+      });
+      await this.salvarConfig({ categorias: novas });
+      return { ok: true, cat: novas.find(function (c) { return c.id === id; }) };
     },
 
-    removerCategoria: function (id) {
+    removerCategoria: async function (id) {
       if (!isGestor()) return { ok: false, error: 'Apenas o gestor pode remover categorias.' };
       if (id === 'outros' || state.config.categorias.length <= 1) {
         return { ok: false, error: 'A categoria Outros é padrão e não pode ser removida.' };
       }
       const idx = state.config.categorias.findIndex(function (c) { return c.id === id; });
       if (idx < 0) return { ok: false, error: 'Categoria não encontrada.' };
-      state.config.categorias.splice(idx, 1);
-      let movidos = 0;
-      state.itens.forEach(function (it) {
-        if (it.categoria === id) { it.categoria = 'outros'; movidos++; }
-      });
+      const novas = state.config.categorias.filter(function (c) { return c.id !== id; });
+      const res = await sb.rpc('remover_categoria_e_migrar', { p_cat_id: id, p_novas_categorias: novas });
+      if (res.error) return { ok: false, error: traduzirErro(res.error) };
       if (LP.ui && LP.ui.cat === id) LP.ui.cat = '';
-      save();
-      return { ok: true, movidos: movidos };
+      await sync();
+      return { ok: true, movidos: Number(res.data) || 0 };
     },
 
     /* RF06 + RF02: edição e remoção de item restritas ao gestor */
-    editarItem: function (id, dados) {
-      if (!isGestor()) return null;
-      const it = find(id);
-      if (!it) return null;
-      it.nome = dados.nome;
-      it.categoria = dados.categoria;
-      it.descricao = dados.descricao;
-      it.local = dados.local;
-      it.achadoEm = dados.achadoEm;
-      it.sensivel = !!dados.sensivel;
-      if (dados.foto !== undefined) it.foto = dados.foto || null;
-      pushLog(it, 'Cadastro editado', STATUS[it.status].nome, STATUS[it.status].nome, state.sessao.nome);
-      save();
-      return it;
+    editarItem: async function (id, dados) {
+      if (!isGestor()) throw new Error('Apenas o gestor pode editar cadastros.');
+      const sensivel = !!dados.sensivel;
+      const fotoUrl = dados.foto === undefined ? (find(id) && find(id).foto) : await uploadFoto(dados.foto, sensivel);
+      const res = await sb.rpc('editar_item', {
+        p_item_id: id,
+        p_nome: dados.nome,
+        p_categoria: dados.categoria,
+        p_descricao: dados.descricao,
+        p_local: dados.local,
+        p_achado_em: dados.achadoEm,
+        p_foto: fotoUrl,
+        p_sensivel: sensivel
+      });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return find(id);
     },
 
-    removerItem: function (id) {
-      if (!isGestor()) return false;
-      const idx = state.itens.findIndex(function (i) { return i.id === id; });
-      if (idx < 0) return false;
-      state.itens.splice(idx, 1);
-      delete state.interesses[id];
-      save();
-      return true;
-    },
-
-    save: save
+    removerItem: async function (id) {
+      if (!isGestor()) throw new Error('Apenas o gestor pode remover cadastros.');
+      const res = await sb.rpc('remover_item', { p_item_id: id });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return !!res.data;
+    }
   };
 })(window.LP);
