@@ -491,6 +491,7 @@
     acoes.push('<button type="button" class="btn btn-ghost btn-danger-ghost" data-action="remover-item" data-id="' + it.id + '">' + I('trash', 16) + 'Remover cadastro</button>');
 
     const painel = '<div class="form">' + blocos.join('') +
+      '<div data-region="comentarios" data-item-id="' + E(it.id) + '" data-manager="1">' + LP.comentariosBloco(it.id, { manager: true }) + '</div>' +
       '<div class="card card-pad"><h2 class="card-title">Ações</h2><div class="form-actions mt">' + acoes.join('') + '</div></div></div>';
 
     return layout('itens', it.id + ' · ' + E(it.nome), 'Registro de movimentação e histórico',

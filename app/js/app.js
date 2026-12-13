@@ -305,7 +305,7 @@
   function handleInput(ev) {
     const el = ev.target.closest('[data-input]');
     if (!el) return;
-    const textual = el.tagName === 'INPUT' && /^(text|search|number|email)$/.test(el.type);
+    const textual = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|email)$/.test(el.type));
     if ((ev.type === 'input') !== textual) return;
     const fn = LP.inputs[el.dataset.input];
     if (fn) fn(el, ev);
