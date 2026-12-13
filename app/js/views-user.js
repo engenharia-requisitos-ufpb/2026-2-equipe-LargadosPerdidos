@@ -307,6 +307,184 @@
   LP.actions['toggle-filtros'] = function () { LP.ui.filtrosAbertos = !LP.ui.filtrosAbertos; LP.render(); };
   LP.actions['limpar-filtros'] = function () { Object.assign(LP.ui, { q: '', cat: '', local: '', periodo: '' }); LP.render(); };
 
+  /* ---------- Comentários nos itens (Issue #15) ---------- */
+  LP.comentariosCache = LP.comentariosCache || {};
+
+  function iniciaisNome(nome) {
+    return String(nome || '?').trim().split(/\s+/).map(function (p) { return p[0] || ''; }).slice(0, 2).join('').toUpperCase() || '?';
+  }
+
+  function atualizarRegiaoComentarios(itemId) {
+    const el = document.querySelector('[data-region="comentarios"][data-item-id="' + itemId + '"]');
+    if (!el) return;
+    const isManager = el.dataset.manager === '1';
+    el.innerHTML = LP.comentariosBloco(itemId, { manager: isManager, skipFetch: true });
+  }
+
+  LP.carregarComentarios = function (itemId, force) {
+    const cur = LP.comentariosCache[itemId];
+    if (!force && cur && (cur.loading || (cur.loadedAt && Date.now() - cur.loadedAt < 15000))) return;
+    LP.comentariosCache[itemId] = {
+      loading: true,
+      error: null,
+      lista: cur && Array.isArray(cur.lista) ? cur.lista : [],
+      loadedAt: cur ? cur.loadedAt : 0
+    };
+    Promise.resolve().then(async function () {
+      try {
+        const lista = await LP.store.listarComentarios(itemId);
+        LP.comentariosCache[itemId] = { loading: false, error: null, lista: lista, loadedAt: Date.now() };
+      } catch (e) {
+        LP.comentariosCache[itemId] = {
+          loading: false,
+          error: (e && e.message) || 'Não foi possível carregar os comentários.',
+          lista: [],
+          loadedAt: 0
+        };
+      }
+      atualizarRegiaoComentarios(itemId);
+    });
+  };
+
+  LP.comentariosBloco = function (itemId, opts) {
+    opts = opts || {};
+    const s = LP.store.state.sessao;
+    const isG = !!(s && s.perfil === 'gestor');
+    const entry = LP.comentariosCache[itemId];
+    if (!opts.skipFetch) LP.carregarComentarios(itemId, false);
+
+    const carregando = !entry || (entry.loading && (!entry.lista || !entry.lista.length));
+    const lista = (entry && Array.isArray(entry.lista)) ? entry.lista : [];
+    const erro = entry && entry.error;
+
+    let corpo = '';
+    if (carregando) {
+      corpo = '<p class="comment-empty muted">Carregando comentários…</p>';
+    } else if (erro) {
+      corpo = '<div class="comment-empty"><p class="muted">' + E(erro) + '</p>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-action="recarregar-comentarios" data-id="' + E(itemId) + '">Tentar novamente</button></div>';
+    } else if (!lista.length) {
+      corpo = '<div class="comment-empty">' + I('message', 24) + '<p>Nenhum comentário ainda. Use este espaço para tirar dúvidas ou ajudar a identificar o dono.</p></div>';
+    } else {
+      corpo = '<ul class="comment-list">' + lista.map(function (c) {
+        const ehMeu = !!(s && s.id === c.usuarioId);
+        const podeExcluir = ehMeu || isG;
+        const tituloExcluir = ehMeu ? 'Excluir meu comentário' : 'Excluir comentário (moderação)';
+        return '<li class="comment-item">' +
+          '<div class="comment-avatar" aria-hidden="true">' + E(iniciaisNome(c.autorNome)) + '</div>' +
+          '<div class="comment-body">' +
+          '<div class="comment-meta">' +
+          '<strong class="comment-author">' + E(c.autorNome) + (ehMeu ? ' <span class="comment-you">você</span>' : '') + '</strong>' +
+          '<span class="comment-time">' + LP.fmt.dataHora(c.criadoEm) + '</span>' +
+          '</div>' +
+          '<p class="comment-text">' + E(c.texto) + '</p>' +
+          '</div>' +
+          (podeExcluir
+            ? '<button type="button" class="icon-btn comment-del" data-action="excluir-comentario" data-id="' + E(c.id) + '" data-item-id="' + E(itemId) + '" title="' + tituloExcluir + '" aria-label="' + tituloExcluir + '">' + I('trash', 16) + '</button>'
+            : '') +
+          '</li>';
+      }).join('') + '</ul>';
+    }
+
+    let formHtml = '';
+    if (s) {
+      formHtml = '<form class="comment-form" data-form="comentario" data-item-id="' + E(itemId) + '" novalidate>' +
+        '<label class="field"><span class="sr-only">Escrever comentário</span>' +
+        '<textarea name="texto" rows="2" maxlength="500" placeholder="Escreva um detalhe útil para ajudar a identificar o item…" data-input="comentario-texto" required></textarea></label>' +
+        '<div class="comment-form-foot">' +
+        '<span class="comment-counter" data-comment-counter>0 / 500</span>' +
+        '<button type="submit" class="btn btn-primary btn-sm">' + I('send', 15) + 'Comentar</button>' +
+        '</div>' +
+        '<p class="form-error" data-error hidden></p>' +
+        '</form>';
+    } else if (!opts.manager) {
+      formHtml = '<div class="comment-login-cta">' +
+        '<span>Quer comentar ou ajudar a identificar este item?</span>' +
+        '<a class="btn btn-ghost btn-sm" href="#/login" data-action="login-then" data-next="#/item/' + E(itemId) + '">Entrar para comentar</a>' +
+        '</div>';
+    }
+
+    const titulo = opts.manager ? '<h2 class="card-title">Comentários' + (lista.length ? ' <span class="comments-count">' + lista.length + '</span>' : '') + '</h2>'
+      : '<div class="comments-head"><h3>' + I('message', 18) + 'Comentários' + (lista.length ? ' <span class="comments-count">' + lista.length + '</span>' : '') + '</h3></div>';
+
+    return '<section class="' + (opts.manager ? 'card card-pad comments-section comments-section-card' : 'comments-section') + '" aria-label="Comentários do item">' +
+      titulo + corpo + formHtml + '</section>';
+  };
+
+  LP.inputs['comentario-texto'] = function (el) {
+    const form = el.closest('form');
+    const counter = form && form.querySelector('[data-comment-counter]');
+    if (counter) counter.textContent = el.value.length + ' / 500';
+  };
+
+  LP.actions['recarregar-comentarios'] = function (el) {
+    LP.carregarComentarios(el.dataset.id, true);
+    atualizarRegiaoComentarios(el.dataset.id);
+  };
+
+  LP.forms.comentario = async function (form) {
+    const itemId = form.dataset.itemId;
+    const campo = form.elements.texto;
+    const err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
+    const texto = campo.value.trim();
+    if (!texto) {
+      err.textContent = 'Escreva um comentário antes de enviar.';
+      err.hidden = false;
+      campo.focus();
+      return;
+    }
+    if (texto.length > 500) {
+      err.textContent = 'O comentário pode ter no máximo 500 caracteres.';
+      err.hidden = false;
+      return;
+    }
+    err.hidden = true;
+    const htmlBtn = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+    try {
+      const novo = await LP.store.publicarComentario(itemId, texto);
+      const cur = LP.comentariosCache[itemId] || { loading: false, error: null, lista: [], loadedAt: Date.now() };
+      LP.comentariosCache[itemId] = {
+        loading: false,
+        error: null,
+        lista: (cur.lista || []).concat([novo]),
+        loadedAt: Date.now()
+      };
+      LP.toast('Comentário publicado.');
+      atualizarRegiaoComentarios(itemId);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = htmlBtn; }
+      err.textContent = (e && e.message) || 'Não foi possível publicar o comentário.';
+      err.hidden = false;
+    }
+  };
+
+  LP.actions['excluir-comentario'] = function (el) {
+    const cid = Number(el.dataset.id);
+    const itemId = el.dataset.itemId;
+    if (!cid || !itemId) return;
+    LP.confirm({
+      title: 'Excluir comentário?',
+      body: '<p>Este comentário será removido permanentemente do item.</p>',
+      ok: 'Excluir',
+      danger: true,
+      onOk: async function () {
+        try {
+          await LP.store.excluirComentario(cid);
+          const cur = LP.comentariosCache[itemId];
+          if (cur && Array.isArray(cur.lista)) {
+            cur.lista = cur.lista.filter(function (c) { return Number(c.id) !== cid; });
+          }
+          LP.toast('Comentário excluído.', 'info');
+          atualizarRegiaoComentarios(itemId);
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível excluir o comentário.', 'error');
+        }
+      }
+    });
+  };
+
   /* ---------- 3 · Detalhe e retirada (RF10, RF11) ---------- */
   LP.views.item = function (p) {
     const it = LP.store.item(p.id);
@@ -373,6 +551,7 @@
       '</dl>' +
       (footer ? '<div class="detail-cta-desk">' + footer + '</div>' : '') +
       howBlock +
+      '<div data-region="comentarios" data-item-id="' + E(it.id) + '">' + LP.comentariosBloco(it.id) + '</div>' +
       '</div></div></div>';
     return screen(body, { footer: footer });
   };
