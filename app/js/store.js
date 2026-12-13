@@ -300,22 +300,62 @@
     });
   }
 
-  /* LGPD + RNF05: itens sensíveis nunca enviam foto para o bucket público. */
+  /* Pré-processamento via <canvas>: redimensiona (máx. 1280px), comprime em JPEG e remove metadados EXIF/GPS (RNF05/RNF09). */
+  function preprocessarImagem(dataUrl) {
+    return new Promise(function (resolve, reject) {
+      if (typeof document === 'undefined' || typeof Image === 'undefined') {
+        reject(new Error('Ambiente sem suporte a processamento de imagem.'));
+        return;
+      }
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const max = 1280;
+          const w = img.naturalWidth || img.width || 1;
+          const h = img.naturalHeight || img.height || 1;
+          const k = Math.min(1, max / Math.max(w, h));
+          const cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(w * k));
+          cv.height = Math.max(1, Math.round(h * k));
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.drawImage(img, 0, 0, cv.width, cv.height);
+          if (cv.toBlob) {
+            cv.toBlob(function (blob) {
+              if (!blob) reject(new Error('Falha ao comprimir a imagem.'));
+              else resolve({ blob: blob, mime: 'image/jpeg', ext: 'jpg' });
+            }, 'image/jpeg', 0.82);
+          } else {
+            const out = cv.toDataURL('image/jpeg', 0.82);
+            const m = out.match(/^data:(image\/jpeg);base64,(.+)$/i);
+            const bin = atob(m[2]);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            resolve({ blob: new Blob([bytes], { type: 'image/jpeg' }), mime: 'image/jpeg', ext: 'jpg' });
+          }
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = function () {
+        reject(new Error('Imagem inválida ou formato não suportado. Use JPG, PNG ou WebP.'));
+      };
+      img.src = dataUrl;
+    });
+  }
+
+  /* LGPD + RNF05: itens sensíveis nunca enviam foto para o bucket público; fotos válidas passam por <canvas> antes do upload. */
   async function uploadFoto(dataUrl, sensivel) {
     if (sensivel || !dataUrl) return null;
     if (typeof dataUrl === 'string' && dataUrl.indexOf('data:image/') !== 0) return dataUrl;
     const m = String(dataUrl).match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i);
     if (!m) throw new Error('Formato de imagem inválido. Use JPG, PNG ou WebP.');
-    const mime = m[1].toLowerCase();
-    const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
-    const bin = atob(m[2]);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    if (bytes.byteLength > 13 * 1024 * 1024) throw new Error('A foto excede o limite de 13 MB.');
-    const blob = new Blob([bytes], { type: mime });
+    const proc = await preprocessarImagem(dataUrl);
+    if (proc.blob.size > 13 * 1024 * 1024) throw new Error('A foto excede o limite de 13 MB.');
     const uid = (state.sessao && state.sessao.id) || 'anon';
-    const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
-    const up = await sb.storage.from('itens-fotos').upload(path, blob, { contentType: mime, upsert: false });
+    const path = uid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + proc.ext;
+    const up = await sb.storage.from('itens-fotos').upload(path, proc.blob, { contentType: proc.mime, upsert: false });
     if (up.error) throw new Error('Não foi possível enviar a foto: ' + traduzirErro(up.error));
     const pub = sb.storage.from('itens-fotos').getPublicUrl(path);
     return pub.data.publicUrl;

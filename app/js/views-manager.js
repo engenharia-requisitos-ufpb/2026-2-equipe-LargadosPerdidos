@@ -97,7 +97,8 @@
           (pendente
             ? '<button type="button" class="btn btn-ghost btn-sm" data-action="recusar" data-id="' + it.id + '">' + I('x', 16) + 'Recusar</button>' +
               '<button type="button" class="btn btn-primary btn-sm" data-action="aprovar" data-id="' + it.id + '">' + I('check', 16) + 'Aprovar</button>'
-            : '<a class="btn btn-primary btn-sm" href="#/secretaria/devolucao/' + it.id + '">' + I('hand', 16) + (ehReap ? 'Registrar entrega' : 'Registrar devolução') + '</a>') +
+            : '<button type="button" class="btn btn-ghost btn-sm" data-action="recusar" data-id="' + it.id + '">' + I('x', 16) + 'Recusar</button>' +
+              '<a class="btn btn-primary btn-sm" href="#/secretaria/devolucao/' + it.id + '">' + I('hand', 16) + (ehReap ? 'Registrar entrega' : 'Registrar devolução') + '</a>') +
           '</div></td></tr>';
       }).join('') + '</tbody></table></div>'
       : '<div class="card empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nenhuma solicitação</h3><p>Quando alguém pedir um item pelo site, o pedido aparece aqui.</p></div>';
@@ -151,7 +152,8 @@
         try {
           await LP.store.recusar(it.id, motivoFinal);
           LP.toast(ehReap ? 'Solicitação recusada. O item voltou para abandonados.' : 'Solicitação recusada. O item voltou ao catálogo.', 'info');
-          LP.render();
+          if (location.hash.indexOf('#/secretaria/devolucao') === 0) LP.go('#/secretaria/solicitacoes');
+          else LP.render();
         } catch (e) {
           LP.toast((e && e.message) || 'Não foi possível recusar a solicitação.', 'error');
         }
@@ -204,7 +206,9 @@
       '<label class="field"><span>Observação</span><textarea name="obs" rows="2" placeholder="Opcional. Ex.: descreveu o adesivo na tampa."></textarea></label>' +
       '<div class="audit">' + I('history', 18) + '<p>Será registrado com <b>data e hora atuais</b> e <b>' + E(st.sessao.nome) + '</b> como gestor responsável.</p></div>' +
       '<p class="form-error" data-error hidden></p>' +
-      '<div class="form-actions"><a class="btn btn-ghost" href="#/secretaria/solicitacoes">Cancelar</a><button class="btn btn-primary" type="submit">' + I('check', 18) + (ehReap ? 'Confirmar entrega' : 'Confirmar devolução') + '</button></div>' +
+      '<div class="form-actions">' +
+      (sol ? '<button type="button" class="btn btn-ghost btn-danger-ghost" data-action="recusar" data-id="' + it.id + '">' + I('x', 16) + 'Recusar solicitação</button>' : '') +
+      '<a class="btn btn-ghost" href="#/secretaria/solicitacoes">Cancelar</a><button class="btn btn-primary" type="submit">' + I('check', 18) + (ehReap ? 'Confirmar entrega' : 'Confirmar devolução') + '</button></div>' +
       '</form>';
     return layout('solicitacoes', ehReap ? 'Registrar entrega' : 'Registrar devolução',
       (ehReap ? 'Reaproveitamento do item ' : 'Entrega do item ') + it.id + ' na secretaria',
@@ -717,7 +721,7 @@
     try {
       await LP.store.salvarConfig({ prazoDias: dias, horario: f.horario.value.trim() || LP.CONFIG_PADRAO.horario, localRetirada: f.localRetirada.value.trim() || LP.CONFIG_PADRAO.localRetirada });
       const n = await LP.store.verificarPrazos();
-      LP.toast('Configurações salvas.' + (n ? ' ' + n + (n === 1 ? ' item passou' : ' itens passaram') + ' para Abandonado.' : ''));
+      LP.toast('Configurações salvas.' + (n ? ' ' + n + (n === 1 ? ' item teve o status atualizado.' : ' itens tiveram o status atualizado.') : ''));
       LP.render();
     } catch (e) {
       if (btn) btn.disabled = false;
@@ -728,7 +732,7 @@
     el.disabled = true;
     try {
       const n = await LP.store.verificarPrazos();
-      LP.toast(n ? n + (n === 1 ? ' item marcado' : ' itens marcados') + ' como Abandonado.' : 'Nenhum item venceu desde a última verificação.', 'info');
+      LP.toast(n ? n + (n === 1 ? ' item teve o status atualizado.' : ' itens tiveram o status atualizado.') : 'Nenhum item mudou de status desde a última verificação.', 'info');
       LP.render();
     } catch (e) {
       el.disabled = false;

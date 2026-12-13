@@ -114,8 +114,8 @@
     const card = cadastro
       ? '<form class="login-card" data-form="criar-conta" novalidate>' +
         '<h2>Criar conta</h2>' +
-        '<p class="hint">Cadastre-se com seu e-mail institucional da UFPB.</p>' +
-        '<label class="field"><span>E-mail institucional</span>' +
+        '<p class="hint">Cadastre-se com seu e-mail (institucional ou pessoal).</p>' +
+        '<label class="field"><span>E-mail</span>' +
         '<input type="email" name="email" autocomplete="username" placeholder="nome@academico.ufpb.br" value="' + E(emailSalvo) + '" required></label>' +
         '<label class="field"><span>Nome completo</span><input name="nome" autocomplete="name" placeholder="Nome e sobrenome" value="' + E(emailSalvo ? nomeDoEmail(emailSalvo) : '') + '" required></label>' +
         '<label class="field"><span>Matrícula</span><input name="matricula" inputmode="numeric" autocomplete="off" placeholder="Ex.: 20240012345" required></label>' +
@@ -128,8 +128,8 @@
         '</form>'
       : '<form class="login-card" data-form="login" novalidate>' +
         '<h2>Entrar</h2>' +
-        '<p class="hint">Use seu e-mail institucional da UFPB.</p>' +
-        '<label class="field"><span>E-mail institucional</span>' +
+        '<p class="hint">Use seu e-mail e senha para acessar.</p>' +
+        '<label class="field"><span>E-mail</span>' +
         '<input type="email" name="email" autocomplete="username" placeholder="nome@academico.ufpb.br" value="' + E(emailSalvo) + '" required></label>' +
         '<label class="field"><span>Senha</span>' +
         '<div class="pw-wrap"><input type="password" name="senha" autocomplete="current-password" placeholder="Sua senha" required>' +
@@ -163,7 +163,7 @@
     const err = form.querySelector('[data-error]');
     const btn = form.querySelector('[type=submit]');
     function erro(msg, campo) { err.textContent = msg; err.hidden = false; if (campo) campo.focus(); }
-    if (!/^[^\s@]+@(?:[a-z0-9-]+\.)*ufpb\.br$/.test(email)) return erro('Use um e-mail institucional @ufpb.br (ex.: @academico.ufpb.br ou @ci.ufpb.br).', form.email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erro('Informe um e-mail válido.', form.email);
     if (!senha) return erro('Informe sua senha.', form.senha);
     LP.ui.ultimoEmail = email;
     err.hidden = true;
@@ -187,7 +187,7 @@
     const email = f.email.value.trim().toLowerCase();
     const nome = f.nome.value.trim(), mat = f.matricula.value.trim(), senha = f.senha.value;
     function erro(msg, campo) { err.textContent = msg; err.hidden = false; if (campo) campo.focus(); }
-    if (!/^[^\s@]+@(?:[a-z0-9-]+\.)*ufpb\.br$/.test(email)) return erro('Use um e-mail institucional @ufpb.br (ex.: @academico.ufpb.br ou @ci.ufpb.br).', f.email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return erro('Informe um e-mail válido.', f.email);
     if (nome.split(/\s+/).length < 2) return erro('Informe nome e sobrenome.', f.nome);
     if (!/^\d{6,12}$/.test(mat)) return erro('A matrícula deve ter só números (6 a 12 dígitos).', f.matricula);
     if (senha.length < 6) return erro('A senha precisa ter pelo menos 6 caracteres.', f.senha);
@@ -380,7 +380,7 @@
   LP.actions.solicitar = function (el) {
     if (!LP.store.state.sessao) {
       LP.afterLogin = '#/item/' + el.dataset.id;
-      LP.toast('Entre com seu e-mail institucional para solicitar.', 'info');
+      LP.toast('Entre na sua conta para solicitar.', 'info');
       LP.go('#/login');
       return;
     }
@@ -433,7 +433,7 @@
     if (!LP.store.state.sessao) {
       return screen(header('Cadastrar item', { nav: 'cadastrar' }) + '<div class="m-body"><div class="empty">' +
         '<img src="assets/mascote.webp" alt="" width="110" height="110"><h3>Achou algo no CI?</h3>' +
-        '<p>Entre com seu e-mail institucional para cadastrar. Assim a secretaria sabe quem trouxe o item.</p>' +
+        '<p>Entre na sua conta para cadastrar. Assim a secretaria sabe quem trouxe o item.</p>' +
         '<a class="btn btn-primary" href="#/login" data-action="login-then" data-next="#/cadastrar">Entrar para cadastrar</a></div></div>', { tabs: 'cadastrar' });
     }
     const d = LP.draft;
