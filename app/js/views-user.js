@@ -109,31 +109,34 @@
   }
 
   LP.views.login = function () {
-    const novo = LP.ui.novaConta;
-    const card = novo
+    const cadastro = !!LP.ui.modoCadastro;
+    const emailSalvo = LP.ui.ultimoEmail || '';
+    const card = cadastro
       ? '<form class="login-card" data-form="criar-conta" novalidate>' +
-        '<h2>Primeiro acesso</h2>' +
-        '<p class="hint">Não encontramos uma conta para <b>' + E(novo) + '</b>. Complete seus dados para criar.</p>' +
-        '<label class="field"><span>Nome completo</span><input name="nome" autocomplete="name" value="' + E(nomeDoEmail(novo)) + '" required></label>' +
+        '<h2>Criar conta</h2>' +
+        '<p class="hint">Cadastre-se com seu e-mail institucional da UFPB.</p>' +
+        '<label class="field"><span>E-mail institucional</span>' +
+        '<input type="email" name="email" autocomplete="username" placeholder="nome@academico.ufpb.br" value="' + E(emailSalvo) + '" required></label>' +
+        '<label class="field"><span>Nome completo</span><input name="nome" autocomplete="name" placeholder="Nome e sobrenome" value="' + E(emailSalvo ? nomeDoEmail(emailSalvo) : '') + '" required></label>' +
         '<label class="field"><span>Matrícula</span><input name="matricula" inputmode="numeric" autocomplete="off" placeholder="Ex.: 20240012345" required></label>' +
         '<label class="field"><span>Crie uma senha</span><div class="pw-wrap"><input type="password" name="senha" autocomplete="new-password" minlength="6" placeholder="Mínimo de 6 caracteres" required>' +
         '<button type="button" class="icon-btn pw-toggle" data-action="toggle-senha" aria-label="Mostrar senha" aria-pressed="false">' + I('eye', 18) + '</button></div></label>' +
         '<p class="hint">Usamos nome e matrícula só para registrar quem cadastrou, pediu ou retirou um item.</p>' +
         '<p class="form-error" data-error hidden></p>' +
         '<button class="btn btn-primary btn-block" type="submit">Criar conta e entrar</button>' +
-        '<button type="button" class="link-btn center" data-action="voltar-login">Usar outro e-mail</button>' +
+        '<button type="button" class="link-btn center" data-action="voltar-login">Já tenho conta · Entrar</button>' +
         '</form>'
       : '<form class="login-card" data-form="login" novalidate>' +
         '<h2>Entrar</h2>' +
         '<p class="hint">Use seu e-mail institucional da UFPB.</p>' +
         '<label class="field"><span>E-mail institucional</span>' +
-        '<input type="email" name="email" autocomplete="username" placeholder="nome@academico.ufpb.br" value="' + E(LP.ui.ultimoEmail || '') + '" required></label>' +
+        '<input type="email" name="email" autocomplete="username" placeholder="nome@academico.ufpb.br" value="' + E(emailSalvo) + '" required></label>' +
         '<label class="field"><span>Senha</span>' +
         '<div class="pw-wrap"><input type="password" name="senha" autocomplete="current-password" placeholder="Sua senha" required>' +
         '<button type="button" class="icon-btn pw-toggle" data-action="toggle-senha" aria-label="Mostrar senha" aria-pressed="false">' + I('eye', 18) + '</button></div></label>' +
         '<p class="form-error" data-error hidden></p>' +
         '<button class="btn btn-primary btn-block" type="submit">Entrar</button>' +
-        '<p class="hint center-text">Primeiro acesso? Digite seu e-mail e uma senha nova para criar a conta.</p>' +
+        '<button type="button" class="link-btn center" data-action="abrir-cadastro">Primeiro acesso? Criar conta</button>' +
         '</form>';
     return '<div class="m-screen login">' +
       '<div class="login-hero">' +
@@ -149,38 +152,73 @@
   function depoisDeEntrar(s) {
     const destino = LP.afterLogin;
     LP.afterLogin = null;
-    LP.ui.novaConta = null;
+    LP.ui.modoCadastro = false;
     LP.toast('Bem-vindo(a), ' + s.nome.split(' ')[0] + '!');
     if (s.perfil === 'gestor') LP.go(destino && destino.indexOf('#/secretaria') === 0 ? destino : '#/secretaria/solicitacoes');
     else LP.go(destino && destino.indexOf('#/secretaria') !== 0 ? destino : '#/catalogo');
   }
-  LP.forms.login = function (form) {
+  LP.forms.login = async function (form) {
     const email = form.email.value.trim().toLowerCase();
     const senha = form.senha.value;
     const err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
     function erro(msg, campo) { err.textContent = msg; err.hidden = false; if (campo) campo.focus(); }
     if (!/^[^\s@]+@(?:[a-z0-9-]+\.)*ufpb\.br$/.test(email)) return erro('Use um e-mail institucional @ufpb.br (ex.: @academico.ufpb.br ou @ci.ufpb.br).', form.email);
     if (!senha) return erro('Informe sua senha.', form.senha);
     LP.ui.ultimoEmail = email;
-    if (!LP.store.conta(email)) {
-      LP.ui.novaConta = email;
-      LP.render();
-      return;
+    err.hidden = true;
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Entrando…'; }
+    try {
+      const res = await LP.store.autenticar(email, senha);
+      if (!res.ok) {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        return erro(res.error || 'E-mail ou senha incorretos.', form.senha);
+      }
+      depoisDeEntrar(res.sessao);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      erro((e && e.message) || 'Não foi possível entrar agora.');
     }
-    const s = LP.store.autenticar(email, senha);
-    if (!s) return erro('Senha incorreta. Tente de novo.', form.senha);
-    depoisDeEntrar(s);
   };
-  LP.forms['criar-conta'] = function (form) {
+  LP.forms['criar-conta'] = async function (form) {
     const f = form.elements, err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
+    const email = f.email.value.trim().toLowerCase();
     const nome = f.nome.value.trim(), mat = f.matricula.value.trim(), senha = f.senha.value;
     function erro(msg, campo) { err.textContent = msg; err.hidden = false; if (campo) campo.focus(); }
+    if (!/^[^\s@]+@(?:[a-z0-9-]+\.)*ufpb\.br$/.test(email)) return erro('Use um e-mail institucional @ufpb.br (ex.: @academico.ufpb.br ou @ci.ufpb.br).', f.email);
     if (nome.split(/\s+/).length < 2) return erro('Informe nome e sobrenome.', f.nome);
     if (!/^\d{6,12}$/.test(mat)) return erro('A matrícula deve ter só números (6 a 12 dígitos).', f.matricula);
     if (senha.length < 6) return erro('A senha precisa ter pelo menos 6 caracteres.', f.senha);
-    depoisDeEntrar(LP.store.criarConta({ email: LP.ui.novaConta, nome: nome, matricula: mat, senha: senha }));
+    LP.ui.ultimoEmail = email;
+    err.hidden = true;
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Criando conta…'; }
+    try {
+      const res = await LP.store.criarConta({ email: email, nome: nome, matricula: mat, senha: senha });
+      if (!res.ok) {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        return erro(res.error || 'Não foi possível criar a conta.');
+      }
+      depoisDeEntrar(res.sessao);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      erro((e && e.message) || 'Não foi possível criar a conta agora.');
+    }
   };
-  LP.actions['voltar-login'] = function () { LP.ui.novaConta = null; LP.render(); };
+  LP.actions['abrir-cadastro'] = function (el) {
+    const form = el.closest('form');
+    if (form && form.email && form.email.value.trim()) LP.ui.ultimoEmail = form.email.value.trim().toLowerCase();
+    LP.ui.modoCadastro = true;
+    LP.render();
+  };
+  LP.actions['voltar-login'] = function (el) {
+    const form = el.closest('form');
+    if (form && form.email && form.email.value.trim()) LP.ui.ultimoEmail = form.email.value.trim().toLowerCase();
+    LP.ui.modoCadastro = false;
+    LP.render();
+  };
   LP.actions['toggle-senha'] = function (el) {
     const wrap = el.closest('.pw-wrap');
     const inp = wrap && wrap.querySelector('input');
@@ -355,10 +393,16 @@
         (ehReap ? ' para reaproveitamento após aprovação da secretaria.' : '. Depois, vá à secretaria para buscar.') + '</p>' +
         '<p class="notice-time">' + I('clock', 16) + E(LP.store.state.config.horario) + '</p>',
       ok: 'Solicitar',
-      onOk: function () {
-        if (LP.store.solicitar(it.id)) {
-          LP.toast(ehReap ? 'Pedido feito! O reaproveitamento está aguardando análise.' : 'Pedido feito! O item agora está como “Solicitado”.');
+      onOk: async function () {
+        try {
+          if (await LP.store.solicitar(it.id)) {
+            LP.toast(ehReap ? 'Pedido feito! O reaproveitamento está aguardando análise.' : 'Pedido feito! O item agora está como “Solicitado”.');
+          } else {
+            LP.toast('Este item não está mais disponível para solicitação.', 'info');
+          }
           LP.render();
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível enviar a solicitação.', 'error');
         }
       }
     });
@@ -371,10 +415,14 @@
       body: '<p>O item <b>' + E(it.nome) + '</b> voltará a ficar disponível para outras pessoas solicitarem.</p>',
       ok: 'Cancelar solicitação',
       danger: true,
-      onOk: function () {
-        LP.store.cancelarSolicitacao(it.id);
-        LP.toast('Solicitação cancelada.', 'info');
-        LP.render();
+      onOk: async function () {
+        try {
+          await LP.store.cancelarSolicitacao(it.id);
+          LP.toast('Solicitação cancelada.', 'info');
+          LP.render();
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível cancelar a solicitação.', 'error');
+        }
       }
     });
   };
@@ -512,9 +560,10 @@
   };
   LP.actions['login-then'] = function (el, ev) { ev.preventDefault(); LP.afterLogin = el.dataset.next; LP.go('#/login'); };
 
-  LP.forms.cadastrar = function (form) {
+  LP.forms.cadastrar = async function (form) {
     capturar(form);
     const d = LP.draft, err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
     const faltando = [];
     if (!d.nome || !d.nome.trim()) faltando.push('nome');
     if (!d.categoria) faltando.push('categoria');
@@ -528,12 +577,21 @@
       ['nome', 'descricao', 'local'].forEach(function (n) { if (!form.elements[n].value.trim()) form.elements[n].classList.add('invalid'); });
       return;
     }
-    const item = LP.store.cadastrar({
-      nome: d.nome.trim(), categoria: d.categoria, descricao: d.descricao.trim(), local: d.local,
-      achadoEm: new Date(d.achadoEm).toISOString(), foto: d.foto, sensivel: d.sensivel
-    });
-    LP.draft = {};
-    LP.go('#/cadastrado/' + item.id);
+    err.hidden = true;
+    const htmlBtn = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Cadastrando…'; }
+    try {
+      const item = await LP.store.cadastrar({
+        nome: d.nome.trim(), categoria: d.categoria, descricao: d.descricao.trim(), local: d.local,
+        achadoEm: new Date(d.achadoEm).toISOString(), foto: d.foto, sensivel: d.sensivel
+      });
+      LP.draft = {};
+      LP.go('#/cadastrado/' + item.id);
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = htmlBtn; }
+      err.textContent = (e && e.message) || 'Não foi possível cadastrar o item.';
+      err.hidden = false;
+    }
   };
 
   LP.views.cadastrado = function (p) {
@@ -636,5 +694,9 @@
       '</div>';
     return screen(body, { tabs: 'perfil' });
   };
-  LP.actions.sair = function () { LP.store.sair(); LP.toast('Você saiu.', 'info'); LP.go('#/catalogo'); };
+  LP.actions.sair = async function () {
+    await LP.store.sair();
+    LP.toast('Você saiu.', 'info');
+    LP.go('#/catalogo');
+  };
 })(window.LP);

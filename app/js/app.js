@@ -115,7 +115,11 @@
     const box = $modal.querySelector('.modal');
     const fn = LP._modalOk;
     closeModal();
-    if (fn) fn(box);
+    if (fn) {
+      Promise.resolve(fn(box)).catch(function (e) {
+        LP.toast((e && e.message) || 'Não foi possível concluir a ação.', 'error');
+      });
+    }
   };
 
   LP.openPhoto = function (src, title) {
@@ -279,7 +283,11 @@
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const fn = LP.actions[el.dataset.action];
-    if (fn) fn(el, ev);
+    if (fn) {
+      Promise.resolve(fn(el, ev)).catch(function (e) {
+        LP.toast((e && e.message) || 'Não foi possível concluir a ação.', 'error');
+      });
+    }
   });
 
   document.addEventListener('submit', function (ev) {
@@ -287,7 +295,11 @@
     if (!form) return;
     ev.preventDefault();
     const fn = LP.forms[form.dataset.form];
-    if (fn) fn(form);
+    if (fn) {
+      Promise.resolve(fn(form)).catch(function (e) {
+        LP.toast((e && e.message) || 'Não foi possível enviar o formulário.', 'error');
+      });
+    }
   });
 
   function handleInput(ev) {
@@ -310,14 +322,61 @@
     else if (ev.key === '0') { ev.preventDefault(); LP._photoZoom.reset(); }
   });
 
+  const FORM_VIEWS = { login: 1, cadastrar: 1, g_editar: 1, g_devolucao: 1, g_destinacao: 1, g_config: 1 };
+
+  function podeRenderEmSegundoPlano() {
+    if ($modal.classList.contains('open')) return false;
+    if (FORM_VIEWS[current.view]) return false;
+    const act = document.activeElement;
+    if (act && $app.contains(act) && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)) return false;
+    return true;
+  }
+
+  function sincronizarSePreciso() {
+    if (!LP.store.state.carregado) return;
+    LP.store.syncIfStale(15000).then(function (atualizou) {
+      if (atualizou && podeRenderEmSegundoPlano()) LP.render();
+    }).catch(function () { /* ignora erro silencioso de sync em segundo plano */ });
+  }
+
   window.addEventListener('hashchange', function () {
     if ($modal.classList.contains('open')) closeModal();
     LP.render();
+    sincronizarSePreciso();
   });
 
-  /* RNF06: além de rodar ao abrir, a verificação de prazos roda de hora em hora enquanto o app está aberto. */
-  setInterval(function () { if (LP.store.verificarPrazos()) LP.render(); }, 3600000);
+  window.addEventListener('focus', sincronizarSePreciso);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') sincronizarSePreciso();
+  });
 
-  LP.store.load();
-  LP.render();
+  /* RNF06: pg_cron roda diariamente no Postgres; se um gestor ficar com o painel aberto, verifica de hora em hora. */
+  setInterval(function () {
+    const s = LP.store.state.sessao;
+    if (s && s.perfil === 'gestor') {
+      LP.store.verificarPrazos().then(function (n) { if (n && podeRenderEmSegundoPlano()) LP.render(); }).catch(function () {});
+    }
+  }, 3600000);
+
+  async function iniciar() {
+    $app.innerHTML = '<div class="m-screen"><div class="m-body"><div class="empty">' +
+      '<img src="assets/mascote.webp" alt="" width="96" height="96">' +
+      '<h3>Carregando catálogo…</h3>' +
+      '<p>Conectando ao servidor do Largados &amp; Perdidos.</p>' +
+      '</div></div></div>';
+    try {
+      await LP.store.load();
+      LP.render();
+    } catch (e) {
+      $app.innerHTML = '<div class="m-screen"><div class="m-body"><div class="empty">' +
+        '<img src="assets/mascote.webp" alt="" width="96" height="96">' +
+        '<h3>Não foi possível conectar</h3>' +
+        '<p>' + E((e && e.message) || 'Verifique sua conexão com a internet e tente novamente.') + '</p>' +
+        '<button type="button" class="btn btn-primary" data-action="recarregar-app">Tentar novamente</button>' +
+        '</div></div></div>';
+    }
+  }
+
+  LP.actions['recarregar-app'] = function () { iniciar(); };
+  iniciar();
 })(window.LP);

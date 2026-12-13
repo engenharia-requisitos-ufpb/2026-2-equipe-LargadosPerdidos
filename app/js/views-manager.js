@@ -112,10 +112,16 @@
     return '<div class="kpi ' + tone + '"><span class="kpi-ic">' + I(icon, 20) + '</span><strong>' + n + '</strong><span>' + label + '</span></div>';
   }
 
-  LP.actions.aprovar = function (el) {
-    LP.store.aprovar(el.dataset.id);
-    LP.toast('Solicitação aprovada. O solicitante já pode buscar o item.');
-    LP.render();
+  LP.actions.aprovar = async function (el) {
+    el.disabled = true;
+    try {
+      await LP.store.aprovar(el.dataset.id);
+      LP.toast('Solicitação aprovada. O solicitante já pode buscar o item.');
+      LP.render();
+    } catch (e) {
+      el.disabled = false;
+      LP.toast((e && e.message) || 'Não foi possível aprovar.', 'error');
+    }
   };
   LP.actions.recusar = function (el) {
     const it = LP.store.item(el.dataset.id);
@@ -134,7 +140,7 @@
         '<label class="field"><span>Detalhes (obrigatório em "Outro motivo")</span>' +
         '<input name="motivoOutro" maxlength="140" placeholder="Opcional; obrigatório se escolher Outro motivo"></label>',
       ok: 'Recusar', danger: true,
-      onOk: function (box) {
+      onOk: async function (box) {
         const motivo = box.querySelector('[name=motivo]').value;
         const outro = box.querySelector('[name=motivoOutro]').value.trim();
         if (motivo === 'Outro motivo' && !outro) {
@@ -142,13 +148,21 @@
           return;
         }
         const motivoFinal = motivo === 'Outro motivo' ? outro : (outro ? motivo + ' — ' + outro : motivo);
-        LP.store.recusar(it.id, motivoFinal);
-        LP.toast(ehReap ? 'Solicitação recusada. O item voltou para abandonados.' : 'Solicitação recusada. O item voltou ao catálogo.', 'info');
-        LP.render();
+        try {
+          await LP.store.recusar(it.id, motivoFinal);
+          LP.toast(ehReap ? 'Solicitação recusada. O item voltou para abandonados.' : 'Solicitação recusada. O item voltou ao catálogo.', 'info');
+          LP.render();
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível recusar a solicitação.', 'error');
+        }
       }
     });
   };
-  LP.actions['sair-gestor'] = function () { LP.store.sair(); LP.toast('Você saiu.', 'info'); LP.go('#/login'); };
+  LP.actions['sair-gestor'] = async function () {
+    await LP.store.sair();
+    LP.toast('Você saiu.', 'info');
+    LP.go('#/login');
+  };
 
   /* ---------- 7 · Registrar devolução (RF14, RF15) ---------- */
   LP.views.g_devolucao = function (p) {
@@ -199,6 +213,7 @@
 
   function resumo(it) {
     const c = LP.categoria(it.categoria);
+    const cad = it.cadastradoPor || { nome: '—', matricula: '—' };
     return '<div class="card summary">' + LP.thumb(it, 'lg') +
       '<div class="card-pad"><div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChip(it.status) + '</div>' +
       '<p class="detail-desc">' + E(it.descricao) + '</p>' +
@@ -206,7 +221,7 @@
       '<div><dt>Código</dt><dd>' + it.id + '</dd></div>' +
       '<div><dt>Categoria</dt><dd>' + E(c.nome) + '</dd></div>' +
       '<div><dt>Achado em</dt><dd>' + E(it.local) + ', ' + LP.fmt.data(it.achadoEm) + '</dd></div>' +
-      '<div><dt>Cadastrado por</dt><dd>' + E(it.cadastradoPor.nome) + ' · ' + E(it.cadastradoPor.matricula) + '</dd></div>' +
+      '<div><dt>Cadastrado por</dt><dd>' + E(cad.nome) + (cad.matricula && cad.matricula !== '—' ? ' · ' + E(cad.matricula) : '') + '</dd></div>' +
       '<div><dt>Data limite</dt><dd>' + LP.fmt.data(LP.dataLimite(it)) + '</dd></div>' +
       '</dl>' +
       '<h3 class="section-title">Histórico</h3><ol class="timeline">' +
@@ -232,10 +247,14 @@
       title: ehReap ? 'Confirmar entrega de reaproveitamento?' : 'Confirmar devolução?',
       body: '<p>O item <b>' + E(it.nome) + '</b> será encerrado para <b>' + E(nome) + '</b> (' + E(mat) + '), conferido por <b>' + E(crit.value) + '</b>. Esta ação não pode ser desfeita.</p>',
       ok: ehReap ? 'Confirmar entrega' : 'Confirmar devolução',
-      onOk: function () {
-        LP.store.devolver(it.id, { nome: nome, matricula: mat, criterio: crit.value, obs: obs });
-        LP.toast(ehReap ? 'Reaproveitamento registrado. O item saiu do catálogo.' : 'Devolução registrada. O item saiu do catálogo.');
-        LP.render();
+      onOk: async function () {
+        try {
+          await LP.store.devolver(it.id, { nome: nome, matricula: mat, criterio: crit.value, obs: obs });
+          LP.toast(ehReap ? 'Reaproveitamento registrado. O item saiu do catálogo.' : 'Devolução registrada. O item saiu do catálogo.');
+          LP.render();
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível registrar a devolução.', 'error');
+        }
       }
     });
   };
@@ -332,12 +351,16 @@
         '<p class="muted">Justificativa: ' + E(just) + '. Esta ação não pode ser desfeita.</p>',
       ok: tipo === 'descarte' ? 'Confirmar descarte' : 'Confirmar destinação',
       danger: tipo === 'descarte',
-      onOk: function () {
-        LP.store.destinar(it.id, { tipo: tipo, destinatario: dest, justificativa: just, data: new Date(dataVal + 'T12:00:00').toISOString() });
-        LP.gui.destTipo = null;
-        LP.gui.destSelId = null;
-        LP.toast('Destinação registrada: ' + destinoNome.toLowerCase() + '.');
-        LP.go('#/secretaria/destinacao');
+      onOk: async function () {
+        try {
+          await LP.store.destinar(it.id, { tipo: tipo, destinatario: dest, justificativa: just, data: new Date(dataVal + 'T12:00:00').toISOString() });
+          LP.gui.destTipo = null;
+          LP.gui.destSelId = null;
+          LP.toast('Destinação registrada: ' + destinoNome.toLowerCase() + '.');
+          LP.go('#/secretaria/destinacao');
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível registrar a destinação.', 'error');
+        }
       }
     });
   };
@@ -407,9 +430,10 @@
         '', '#/secretaria/itens');
     }
     const blocos = [];
+    const cad = it.cadastradoPor || { nome: '—', matricula: '—' };
     blocos.push('<div class="card card-pad"><h2 class="card-title">Entrada</h2><dl class="facts facts-compact">' +
       '<div><dt>Data e hora</dt><dd>' + LP.fmt.dataHora(it.entrada) + '</dd></div>' +
-      '<div><dt>Cadastrado por</dt><dd>' + E(it.cadastradoPor.nome) + ' · ' + E(it.cadastradoPor.matricula) + '</dd></div>' +
+      '<div><dt>Cadastrado por</dt><dd>' + E(cad.nome) + (cad.matricula && cad.matricula !== '—' ? ' · ' + E(cad.matricula) : '') + '</dd></div>' +
       '<div><dt>Achado em</dt><dd>' + E(it.local) + ', ' + LP.fmt.dataHora(it.achadoEm) + '</dd></div>' +
       '</dl></div>');
 
@@ -584,9 +608,10 @@
   };
   LP.actions['cancelar-editar'] = function () { LP.editDraft = {}; };
 
-  LP.forms['editar-item'] = function (form) {
+  LP.forms['editar-item'] = async function (form) {
     capturarEdit(form);
     const d = LP.editDraft, err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
     const faltando = [];
     if (!d.nome || !d.nome.trim()) faltando.push('nome');
     if (!d.categoria) faltando.push('categoria');
@@ -600,18 +625,27 @@
       ['nome', 'descricao', 'local'].forEach(function (n) { if (!form.elements[n].value.trim()) form.elements[n].classList.add('invalid'); });
       return;
     }
-    LP.store.editarItem(form.dataset.id, {
-      nome: d.nome.trim(),
-      categoria: d.categoria,
-      descricao: d.descricao.trim(),
-      local: d.local,
-      achadoEm: new Date(d.achadoEm).toISOString(),
-      foto: d.foto,
-      sensivel: d.sensivel
-    });
-    LP.editDraft = {};
-    LP.toast('Cadastro atualizado.');
-    LP.go('#/secretaria/itens');
+    err.hidden = true;
+    const htmlBtn = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+    try {
+      await LP.store.editarItem(form.dataset.id, {
+        nome: d.nome.trim(),
+        categoria: d.categoria,
+        descricao: d.descricao.trim(),
+        local: d.local,
+        achadoEm: new Date(d.achadoEm).toISOString(),
+        foto: d.foto,
+        sensivel: d.sensivel
+      });
+      LP.editDraft = {};
+      LP.toast('Cadastro atualizado.');
+      LP.go('#/secretaria/itens');
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = htmlBtn; }
+      err.textContent = (e && e.message) || 'Não foi possível salvar as alterações.';
+      err.hidden = false;
+    }
   };
 
   LP.actions['remover-item'] = function (el) {
@@ -625,11 +659,15 @@
       body: '<p>O item <b>' + E(it.nome) + '</b> (<b>' + E(it.id) + '</b>) será excluído permanentemente do sistema. Use esta opção apenas para cadastros duplicados ou incorretos.</p>' + avisoSol,
       ok: 'Remover',
       danger: true,
-      onOk: function () {
-        LP.store.removerItem(it.id);
-        if (LP.editDraft && LP.editDraft.id === it.id) LP.editDraft = {};
-        LP.toast('Cadastro ' + it.id + ' removido.', 'info');
-        LP.go('#/secretaria/itens');
+      onOk: async function () {
+        try {
+          await LP.store.removerItem(it.id);
+          if (LP.editDraft && LP.editDraft.id === it.id) LP.editDraft = {};
+          LP.toast('Cadastro ' + it.id + ' removido.', 'info');
+          LP.go('#/secretaria/itens');
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível remover o cadastro.', 'error');
+        }
       }
     });
   };
@@ -647,7 +685,7 @@
       '<h2 class="card-title">Atendimento para retirada</h2>' +
       '<label class="field"><span>Horário</span><input name="horario" value="' + E(c.horario) + '"></label>' +
       '<label class="field"><span>Local</span><input name="localRetirada" value="' + E(c.localRetirada) + '"></label>' +
-      '<div class="audit">' + I('history', 18) + '<p>Verificação automática de prazos: última execução em <b>' + LP.fmt.dataHora(c.ultimaVerificacao) + '</b>. Roda pelo menos uma vez por dia.</p></div>' +
+      '<div class="audit">' + I('history', 18) + '<p>Verificação automática de prazos: última execução em <b>' + (c.ultimaVerificacao ? LP.fmt.dataHora(c.ultimaVerificacao) : 'ainda não executada') + '</b>. Roda automaticamente todos os dias no servidor.</p></div>' +
       '<div class="form-actions"><button type="button" class="btn btn-ghost" data-action="rodar-verificacao">Rodar verificação agora</button><button class="btn btn-primary" type="submit">Salvar</button></div>' +
       '</form>' +
       '<div class="card card-pad">' +
@@ -671,38 +709,63 @@
     return layout('config', 'Configurações', 'Regras do achados e perdidos do CI', content);
   };
 
-  LP.forms.config = function (form) {
+  LP.forms.config = async function (form) {
     const f = form.elements, dias = parseInt(f.prazoDias.value, 10);
     if (!(dias >= 7 && dias <= 365)) { LP.toast('O prazo deve ficar entre 7 e 365 dias.', 'error'); return; }
-    LP.store.salvarConfig({ prazoDias: dias, horario: f.horario.value.trim() || LP.CONFIG_PADRAO.horario, localRetirada: f.localRetirada.value.trim() || LP.CONFIG_PADRAO.localRetirada });
-    const n = LP.store.verificarPrazos();
-    LP.toast('Configurações salvas.' + (n ? ' ' + n + (n === 1 ? ' item passou' : ' itens passaram') + ' para Abandonado.' : ''));
-    LP.render();
+    const btn = form.querySelector('[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      await LP.store.salvarConfig({ prazoDias: dias, horario: f.horario.value.trim() || LP.CONFIG_PADRAO.horario, localRetirada: f.localRetirada.value.trim() || LP.CONFIG_PADRAO.localRetirada });
+      const n = await LP.store.verificarPrazos();
+      LP.toast('Configurações salvas.' + (n ? ' ' + n + (n === 1 ? ' item passou' : ' itens passaram') + ' para Abandonado.' : ''));
+      LP.render();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      LP.toast((e && e.message) || 'Não foi possível salvar as configurações.', 'error');
+    }
   };
-  LP.actions['rodar-verificacao'] = function () {
-    const n = LP.store.verificarPrazos();
-    LP.toast(n ? n + (n === 1 ? ' item marcado' : ' itens marcados') + ' como Abandonado.' : 'Nenhum item venceu desde a última verificação.', 'info');
-    LP.render();
+  LP.actions['rodar-verificacao'] = async function (el) {
+    el.disabled = true;
+    try {
+      const n = await LP.store.verificarPrazos();
+      LP.toast(n ? n + (n === 1 ? ' item marcado' : ' itens marcados') + ' como Abandonado.' : 'Nenhum item venceu desde a última verificação.', 'info');
+      LP.render();
+    } catch (e) {
+      el.disabled = false;
+      LP.toast((e && e.message) || 'Não foi possível rodar a verificação.', 'error');
+    }
   };
-  LP.forms['add-criterio'] = function (form) {
+  LP.forms['add-criterio'] = async function (form) {
     const v = form.novo.value.trim();
     if (!v) return;
     const c = LP.store.state.config;
-    if (c.criterios.indexOf(v) < 0) LP.store.salvarConfig({ criterios: c.criterios.concat([v]) });
-    LP.render();
+    try {
+      if (c.criterios.indexOf(v) < 0) await LP.store.salvarConfig({ criterios: c.criterios.concat([v]) });
+      LP.render();
+    } catch (e) {
+      LP.toast((e && e.message) || 'Não foi possível adicionar o critério.', 'error');
+    }
   };
-  LP.actions['rm-criterio'] = function (el) {
+  LP.actions['rm-criterio'] = async function (el) {
     const c = LP.store.state.config;
     if (c.criterios.length <= 1) { LP.toast('Mantenha pelo menos um critério.', 'error'); return; }
-    LP.store.salvarConfig({ criterios: c.criterios.filter(function (_, i) { return i !== Number(el.dataset.idx); }) });
-    LP.render();
+    try {
+      await LP.store.salvarConfig({ criterios: c.criterios.filter(function (_, i) { return i !== Number(el.dataset.idx); }) });
+      LP.render();
+    } catch (e) {
+      LP.toast((e && e.message) || 'Não foi possível remover o critério.', 'error');
+    }
   };
 
-  LP.forms['add-categoria'] = function (form) {
-    const res = LP.store.adicionarCategoria(form.nova.value);
-    if (!res.ok) { LP.toast(res.error, 'error'); return; }
-    LP.toast('Categoria adicionada.');
-    LP.render();
+  LP.forms['add-categoria'] = async function (form) {
+    try {
+      const res = await LP.store.adicionarCategoria(form.nova.value);
+      if (!res.ok) { LP.toast(res.error, 'error'); return; }
+      LP.toast('Categoria adicionada.');
+      LP.render();
+    } catch (e) {
+      LP.toast((e && e.message) || 'Não foi possível adicionar a categoria.', 'error');
+    }
   };
 
   LP.actions['edit-categoria'] = function (el) {
@@ -712,11 +775,15 @@
       title: 'Renomear categoria',
       body: '<label class="field"><span>Nome da categoria <em>*</em></span><input name="nome" maxlength="40" value="' + E(cat.nome) + '" required></label>',
       ok: 'Salvar',
-      onOk: function (box) {
-        const res = LP.store.renomearCategoria(cat.id, box.querySelector('[name=nome]').value);
-        if (!res.ok) { LP.toast(res.error, 'error'); return; }
-        LP.toast('Categoria atualizada.');
-        LP.render();
+      onOk: async function (box) {
+        try {
+          const res = await LP.store.renomearCategoria(cat.id, box.querySelector('[name=nome]').value);
+          if (!res.ok) { LP.toast(res.error, 'error'); return; }
+          LP.toast('Categoria atualizada.');
+          LP.render();
+        } catch (e) {
+          LP.toast((e && e.message) || 'Não foi possível renomear a categoria.', 'error');
+        }
       }
     });
   };
@@ -725,11 +792,15 @@
     const cat = LP.categorias().find(function (c) { return c.id === el.dataset.id; });
     if (!cat) return;
     const emUso = LP.store.state.itens.filter(function (i) { return i.categoria === cat.id; }).length;
-    function executar() {
-      const res = LP.store.removerCategoria(cat.id);
-      if (!res.ok) { LP.toast(res.error, 'error'); return; }
-      LP.toast(res.movidos ? 'Categoria removida. ' + res.movidos + (res.movidos === 1 ? ' item movido' : ' itens movidos') + ' para Outros.' : 'Categoria removida.', 'info');
-      LP.render();
+    async function executar() {
+      try {
+        const res = await LP.store.removerCategoria(cat.id);
+        if (!res.ok) { LP.toast(res.error, 'error'); return; }
+        LP.toast(res.movidos ? 'Categoria removida. ' + res.movidos + (res.movidos === 1 ? ' item movido' : ' itens movidos') + ' para Outros.' : 'Categoria removida.', 'info');
+        LP.render();
+      } catch (e) {
+        LP.toast((e && e.message) || 'Não foi possível remover a categoria.', 'error');
+      }
     }
     if (emUso > 0) {
       LP.confirm({
