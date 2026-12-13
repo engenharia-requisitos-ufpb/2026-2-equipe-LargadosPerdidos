@@ -592,6 +592,68 @@
       if (res.error) throw new Error(traduzirErro(res.error));
       await sync();
       return !!res.data;
+    },
+
+    /* Comentários nos itens do catálogo (Issue #10) */
+    listarComentarios: async function (itemId) {
+      if (!itemId) return [];
+      const res = await sb
+        .from('comentarios')
+        .select('id, item_id, usuario_id, autor_nome, texto, criado_em')
+        .eq('item_id', itemId)
+        .order('criado_em', { ascending: true });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      return (res.data || []).map(function (c) {
+        return {
+          id: c.id,
+          itemId: c.item_id,
+          usuarioId: c.usuario_id,
+          autorNome: c.autor_nome,
+          texto: c.texto,
+          criadoEm: c.criado_em
+        };
+      });
+    },
+
+    publicarComentario: async function (itemId, texto) {
+      if (!state.sessao) throw new Error('Entre na sua conta para comentar.');
+      const limpo = String(texto || '').trim();
+      if (!limpo) throw new Error('Escreva um comentário antes de enviar.');
+      if (limpo.length > 500) throw new Error('O comentário pode ter no máximo 500 caracteres.');
+      const res = await sb
+        .from('comentarios')
+        .insert({
+          item_id: itemId,
+          usuario_id: state.sessao.id,
+          autor_nome: state.sessao.nome,
+          texto: limpo
+        })
+        .select('id, item_id, usuario_id, autor_nome, texto, criado_em')
+        .single();
+      if (res.error) throw new Error(traduzirErro(res.error));
+      const c = res.data;
+      return {
+        id: c.id,
+        itemId: c.item_id,
+        usuarioId: c.usuario_id,
+        autorNome: c.autor_nome,
+        texto: c.texto,
+        criadoEm: c.criado_em
+      };
+    },
+
+    excluirComentario: async function (comentarioId) {
+      if (!state.sessao) throw new Error('Entre na sua conta para excluir comentários.');
+      const res = await sb
+        .from('comentarios')
+        .delete()
+        .eq('id', comentarioId)
+        .select('id');
+      if (res.error) throw new Error(traduzirErro(res.error));
+      if (!res.data || !res.data.length) {
+        throw new Error('Comentário não encontrado ou sem permissão para excluir.');
+      }
+      return true;
     }
   };
 })(window.LP);
