@@ -218,7 +218,7 @@
   function resumo(it) {
     const c = LP.categoria(it.categoria);
     const cad = it.cadastradoPor || { nome: '—', matricula: '—' };
-    return '<div class="card summary">' + LP.thumb(it, 'lg') +
+    return '<div class="card summary">' + LP.galeria(it) +
       '<div class="card-pad"><div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChip(it.status) + '</div>' +
       '<p class="detail-desc">' + E(it.descricao) + '</p>' +
       '<dl class="facts facts-compact">' +
@@ -527,6 +527,7 @@
         '', '#/secretaria/itens');
     }
     if (LP.editDraft.id !== it.id) {
+      const fotosAtuais = LP.itemFotos(it).slice();
       LP.editDraft = {
         id: it.id,
         nome: it.nome,
@@ -534,24 +535,19 @@
         descricao: it.descricao,
         local: it.local,
         achadoEm: toLocalInput(it.achadoEm),
-        foto: it.foto || null,
+        foto: fotosAtuais[0] || null,
+        fotos: fotosAtuais,
         sensivel: !!it.sensivel
       };
     }
     const d = LP.editDraft;
     const agora = toLocalInput(new Date().toISOString());
-    const fotoBloco = d.foto
-      ? '<div class="photo-preview">' +
-        '<button type="button" class="photo-preview-frame" data-action="abrir-foto" data-src="' + E(d.foto) + '" data-title="' + E(d.nome || 'Foto do item') + '" aria-label="Ampliar foto">' +
-        '<img src="' + E(d.foto) + '" alt="Foto atual do item">' +
-        '<span class="thumb-zoom-hint" aria-hidden="true">' + I('zoomIn', 15) + '<span>Ampliar</span></span>' +
-        '</button>' +
-        '<div class="photo-preview-bar"><div class="photo-preview-actions">' +
-        '<label class="btn btn-ghost btn-sm photo-change-btn">' + I('camera', 15) + 'Trocar<input type="file" accept="image/jpeg,image/png,image/webp" data-input="edit-foto" class="sr-only"></label>' +
-        '<button type="button" class="btn btn-ghost btn-sm photo-remove-btn" data-action="edit-remover-foto">' + I('trash', 15) + 'Remover</button>' +
-        '</div></div></div>'
-      : '<label class="photo-drop">' + I('camera', 30) + '<strong>Adicionar foto</strong><span>Opcional · JPG, PNG ou WebP até 13 MB</span>' +
-        '<input type="file" accept="image/jpeg,image/png,image/webp" data-input="edit-foto" class="sr-only"></label>';
+    const fotoBloco = LP.renderFotosInput(Array.isArray(d.fotos) ? d.fotos : (d.foto ? [d.foto] : []), {
+      inputName: 'edit-foto',
+      removeAction: 'edit-remover-foto',
+      coverAction: 'edit-capa-foto',
+      title: d.nome || 'Foto do item'
+    });
 
     const form = '<form class="card card-pad form" data-form="editar-item" data-id="' + it.id + '" novalidate>' +
       '<h2 class="card-title">Dados do cadastro</h2>' +
@@ -582,33 +578,31 @@
   };
 
   LP.inputs['edit-foto'] = function (el) {
-    const file = el.files && el.files[0];
-    if (!file) return;
+    if (!el.files || !el.files.length) return;
     const form = el.form || el.closest('form');
     if (form) capturarEdit(form);
-    LP.lerFotoArquivo(file,
-      function (dataUrl) {
-        LP.editDraft.foto = dataUrl;
-        LP.render();
-      },
-      function (resized) {
-        LP.editDraft.foto = resized;
-        const previewImg = document.querySelector('.photo-preview-frame img');
-        const previewBtn = document.querySelector('.photo-preview-frame');
-        if (previewImg) previewImg.src = resized;
-        if (previewBtn) previewBtn.dataset.src = resized;
-      },
-      function (msg, clearPreview) {
-        el.value = '';
-        if (clearPreview) { LP.editDraft.foto = null; LP.render(); }
-        LP.toast(msg, 'error');
-      }
-    );
+    if (!Array.isArray(LP.editDraft.fotos)) LP.editDraft.fotos = LP.editDraft.foto ? [LP.editDraft.foto] : [];
+    LP.adicionarFotosArquivos(el.files, LP.editDraft, function () { LP.render(); });
+    el.value = '';
   };
   LP.actions['edit-remover-foto'] = function (el) {
     const form = el.closest('form');
     if (form) capturarEdit(form);
-    LP.editDraft.foto = null;
+    if (!Array.isArray(LP.editDraft.fotos)) LP.editDraft.fotos = LP.editDraft.foto ? [LP.editDraft.foto] : [];
+    const idx = Number(el.dataset.idx);
+    if (idx >= 0 && idx < LP.editDraft.fotos.length) LP.editDraft.fotos.splice(idx, 1);
+    else LP.editDraft.fotos = [];
+    LP.editDraft.foto = LP.editDraft.fotos[0] || null;
+    LP.render();
+  };
+  LP.actions['edit-capa-foto'] = function (el) {
+    const form = el.closest('form');
+    if (form) capturarEdit(form);
+    const idx = Number(el.dataset.idx);
+    if (!Array.isArray(LP.editDraft.fotos) || !(idx > 0 && idx < LP.editDraft.fotos.length)) return;
+    const chosen = LP.editDraft.fotos.splice(idx, 1)[0];
+    LP.editDraft.fotos.unshift(chosen);
+    LP.editDraft.foto = LP.editDraft.fotos[0] || null;
     LP.render();
   };
   LP.actions['cancelar-editar'] = function () { LP.editDraft = {}; };
@@ -634,13 +628,15 @@
     const htmlBtn = btn ? btn.innerHTML : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
     try {
+      const fotosEnvio = Array.isArray(d.fotos) ? d.fotos.slice() : (d.foto ? [d.foto] : []);
       await LP.store.editarItem(form.dataset.id, {
         nome: d.nome.trim(),
         categoria: d.categoria,
         descricao: d.descricao.trim(),
         local: d.local,
         achadoEm: new Date(d.achadoEm).toISOString(),
-        foto: d.foto,
+        foto: fotosEnvio[0] || null,
+        fotos: fotosEnvio,
         sensivel: d.sensivel
       });
       LP.editDraft = {};

@@ -31,6 +31,153 @@
     return '<div class="' + cls + '" style="--tile:' + c.cor + ';--ink-tile:' + c.tinta + '">' + I(LP.catIcon(c.id), size === 'lg' ? 64 : size === 'sm' ? 22 : 30) + '</div>';
   };
 
+  /* Múltiplas fotos por item (Issue #14): oculta todas quando sensivel = true (RNF09). */
+  LP.itemFotos = function (item) {
+    if (!item || item.sensivel) return [];
+    if (Array.isArray(item.fotos) && item.fotos.length) return item.fotos;
+    return item.foto ? [item.foto] : [];
+  };
+
+  function galeriaConteudo(item) {
+    const fotos = LP.itemFotos(item);
+    if (item.sensivel || fotos.length <= 1) return LP.thumb(item, 'lg');
+    LP.ui.galeriaIdx = LP.ui.galeriaIdx || {};
+    const idx = Math.min(fotos.length - 1, Math.max(0, LP.ui.galeriaIdx[item.id] || 0));
+    const atual = fotos[idx];
+    return '<div class="gallery">' +
+      '<div class="gallery-stage">' +
+      '<button type="button" class="thumb thumb-lg thumb-zoomable" data-action="abrir-foto" data-src="' + E(atual) + '" data-title="' + E(item.nome + ' (' + (idx + 1) + '/' + fotos.length + ')') + '" aria-label="Ampliar foto ' + (idx + 1) + ' de ' + fotos.length + '">' +
+      '<img src="' + E(atual) + '" alt="Foto ' + (idx + 1) + ' de ' + fotos.length + ': ' + E(item.nome) + '">' +
+      '<span class="thumb-zoom-hint" aria-hidden="true">' + I('zoomIn', 16) + '<span>Ampliar</span></span>' +
+      '</button>' +
+      '<button type="button" class="gallery-nav gallery-prev" data-action="galeria-nav" data-id="' + E(item.id) + '" data-dir="-1" aria-label="Foto anterior">' + I('back', 20) + '</button>' +
+      '<button type="button" class="gallery-nav gallery-next" data-action="galeria-nav" data-id="' + E(item.id) + '" data-dir="1" aria-label="Próxima foto">' + I('chevron', 20) + '</button>' +
+      '<span class="gallery-counter" aria-live="polite">' + (idx + 1) + ' / ' + fotos.length + '</span>' +
+      '</div>' +
+      '<div class="gallery-thumbs" role="tablist" aria-label="Miniaturas das fotos">' +
+      fotos.map(function (url, i) {
+        const on = i === idx;
+        return '<button type="button" role="tab" class="gallery-thumb' + (on ? ' on' : '') + '" aria-selected="' + on + '" data-action="galeria-ir" data-id="' + E(item.id) + '" data-idx="' + i + '" aria-label="Ver foto ' + (i + 1) + '">' +
+          '<img src="' + E(url) + '" alt=""></button>';
+      }).join('') +
+      '</div></div>';
+  }
+
+  LP.galeria = function (item) {
+    return '<div data-region="galeria" data-item-id="' + E(item.id) + '">' + galeriaConteudo(item) + '</div>';
+  };
+
+  function atualizarGaleria(itemId) {
+    const it = LP.store.item(itemId);
+    if (!it) return;
+    document.querySelectorAll('[data-region="galeria"][data-item-id="' + itemId + '"]').forEach(function (el) {
+      el.innerHTML = galeriaConteudo(it);
+    });
+  }
+
+  LP.actions['galeria-nav'] = function (el) {
+    const it = LP.store.item(el.dataset.id);
+    if (!it) return;
+    const fotos = LP.itemFotos(it);
+    if (fotos.length <= 1) return;
+    LP.ui.galeriaIdx = LP.ui.galeriaIdx || {};
+    const cur = LP.ui.galeriaIdx[it.id] || 0;
+    const dir = Number(el.dataset.dir) || 1;
+    LP.ui.galeriaIdx[it.id] = (cur + dir + fotos.length) % fotos.length;
+    atualizarGaleria(it.id);
+  };
+
+  LP.actions['galeria-ir'] = function (el) {
+    const it = LP.store.item(el.dataset.id);
+    if (!it) return;
+    const fotos = LP.itemFotos(it);
+    const idx = Number(el.dataset.idx);
+    if (!(idx >= 0 && idx < fotos.length)) return;
+    LP.ui.galeriaIdx = LP.ui.galeriaIdx || {};
+    LP.ui.galeriaIdx[it.id] = idx;
+    atualizarGaleria(it.id);
+  };
+
+  LP.renderFotosInput = function (fotos, opts) {
+    const lista = Array.isArray(fotos) ? fotos : [];
+    const max = LP.MAX_FOTOS_ITEM || 5;
+    if (!lista.length) {
+      return '<label class="photo-drop">' + I('camera', 30) +
+        '<strong>Adicionar fotos</strong>' +
+        '<span>Opcional · até ' + max + ' fotos · JPG, PNG ou WebP até 13 MB</span>' +
+        '<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-input="' + E(opts.inputName) + '" class="sr-only"></label>';
+    }
+    return '<div class="photo-multi">' +
+      '<div class="photo-multi-head">' +
+      '<span><strong>Fotos</strong> <small>(' + lista.length + '/' + max + ')</small></span>' +
+      (lista.length < max
+        ? '<label class="btn btn-ghost btn-sm photo-change-btn">' + I('plus', 15) + 'Adicionar<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-input="' + E(opts.inputName) + '" class="sr-only"></label>'
+        : '<span class="muted small">Limite atingido</span>') +
+      '</div>' +
+      '<div class="photo-multi-grid">' +
+      lista.map(function (url, idx) {
+        return '<div class="photo-tile">' +
+          '<button type="button" class="photo-tile-img" data-action="abrir-foto" data-src="' + E(url) + '" data-title="' + E((opts.title || 'Foto do item') + ' (' + (idx + 1) + '/' + lista.length + ')') + '" aria-label="Ampliar foto ' + (idx + 1) + '">' +
+          '<img src="' + E(url) + '" alt="Pré-visualização da foto ' + (idx + 1) + '">' +
+          (idx === 0 ? '<span class="photo-tile-badge">Capa</span>' : '') +
+          '</button>' +
+          '<div class="photo-tile-bar">' +
+          (idx > 0
+            ? '<button type="button" class="photo-tile-act" data-action="' + E(opts.coverAction) + '" data-idx="' + idx + '" title="Definir como foto principal">Capa</button>'
+            : '<span class="photo-tile-cap">Principal</span>') +
+          '<button type="button" class="photo-tile-del" data-action="' + E(opts.removeAction) + '" data-idx="' + idx + '" aria-label="Remover foto ' + (idx + 1) + '" title="Remover foto">' + I('trash', 14) + '</button>' +
+          '</div></div>';
+      }).join('') +
+      '</div></div>';
+  };
+
+  LP.adicionarFotosArquivos = function (fileList, targetObj, onRender) {
+    const files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return;
+    const max = LP.MAX_FOTOS_ITEM || 5;
+    if (!Array.isArray(targetObj.fotos)) targetObj.fotos = [];
+    const restante = max - targetObj.fotos.length;
+    if (restante <= 0) {
+      LP.toast('Limite máximo de ' + max + ' fotos por item.', 'error');
+      return;
+    }
+    if (files.length > restante) {
+      LP.toast('Limite de ' + max + ' fotos por item. Apenas ' + restante + (restante === 1 ? ' foi adicionada.' : ' foram adicionadas.'), 'info');
+    }
+    const escolhidos = files.slice(0, restante);
+    escolhidos.forEach(function (file) {
+      let token = null;
+      LP.lerFotoArquivo(file,
+        function (dataUrl) {
+          if (targetObj.fotos.length >= max) return;
+          token = dataUrl;
+          targetObj.fotos.push(dataUrl);
+          targetObj.foto = targetObj.fotos[0] || null;
+          onRender();
+        },
+        function (resized) {
+          const idx = targetObj.fotos.indexOf(token);
+          if (idx >= 0) {
+            targetObj.fotos[idx] = resized;
+            token = resized;
+            targetObj.foto = targetObj.fotos[0] || null;
+          }
+        },
+        function (msg, clearPreview) {
+          if (clearPreview && token) {
+            const idx = targetObj.fotos.indexOf(token);
+            if (idx >= 0) {
+              targetObj.fotos.splice(idx, 1);
+              targetObj.foto = targetObj.fotos[0] || null;
+              onRender();
+            }
+          }
+          LP.toast(msg, 'error');
+        }
+      );
+    });
+  };
+
   function header(title, opts) {
     opts = opts || {};
     const s = LP.store.state.sessao;
@@ -536,7 +683,7 @@
     const body = header(E(it.id), { back: voltar, sub: E(c.nome) }) +
       '<div class="m-body detail">' +
       '<div class="detail-layout">' +
-      '<div class="detail-media">' + LP.thumb(it, 'lg') + '</div>' +
+      '<div class="detail-media">' + LP.galeria(it) + '</div>' +
       '<div class="detail-info">' +
       '<div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChip(it.status) + '</div>' +
       aviso +
@@ -621,19 +768,12 @@
     const body = header('Cadastrar item achado', { nav: 'cadastrar', sub: 'Leva menos de 1 minuto' }) +
       '<form class="m-body form" data-form="cadastrar" novalidate>' +
       '<div class="page-head"><div><h2>Cadastrar item achado</h2><p>Preencha os detalhes para ajudar o dono a reconhecer.</p></div></div>' +
-      (d.foto
-        ? '<div class="photo-preview">' +
-          '<button type="button" class="photo-preview-frame" data-action="abrir-foto" data-src="' + E(d.foto) + '" data-title="' + E(d.nome || 'Pré-visualização da foto') + '" aria-label="Ampliar pré-visualização da foto">' +
-          '<img src="' + E(d.foto) + '" alt="Pré-visualização da foto selecionada">' +
-          '<span class="thumb-zoom-hint" aria-hidden="true">' + I('zoomIn', 15) + '<span>Ampliar</span></span>' +
-          '</button>' +
-          '<div class="photo-preview-bar">' +
-          '<div class="photo-preview-actions">' +
-          '<label class="btn btn-ghost btn-sm photo-change-btn">' + I('camera', 15) + 'Trocar<input type="file" accept="image/jpeg,image/png,image/webp" data-input="foto" class="sr-only"></label>' +
-          '<button type="button" class="btn btn-ghost btn-sm photo-remove-btn" data-action="remover-foto">' + I('trash', 15) + 'Remover</button>' +
-          '</div></div></div>'
-        : '<label class="photo-drop">' + I('camera', 30) + '<strong>Adicionar foto</strong><span>Opcional · JPG, PNG ou WebP até 13 MB</span>' +
-          '<input type="file" accept="image/jpeg,image/png,image/webp" data-input="foto" class="sr-only"></label>') +
+      LP.renderFotosInput(Array.isArray(d.fotos) ? d.fotos : (d.foto ? [d.foto] : []), {
+        inputName: 'foto',
+        removeAction: 'remover-foto',
+        coverAction: 'capa-foto',
+        title: d.nome || 'Pré-visualização da foto'
+      }) +
       '<label class="field"><span>Nome do item <em>*</em></span><input name="nome" maxlength="60" placeholder="Ex.: Garrafa térmica azul" value="' + E(d.nome || '') + '" required></label>' +
       '<fieldset class="field"><legend>Categoria <em>*</em></legend><div class="cat-grid">' +
       LP.categorias().map(function (c) {
@@ -708,33 +848,31 @@
   };
 
   LP.inputs.foto = function (el) {
-    const file = el.files && el.files[0];
-    if (!file) return;
+    if (!el.files || !el.files.length) return;
     const form = el.form || el.closest('form');
     if (form) capturar(form);
-    LP.lerFotoArquivo(file,
-      function (dataUrl) {
-        LP.draft.foto = dataUrl;
-        LP.render();
-      },
-      function (resized) {
-        LP.draft.foto = resized;
-        const previewImg = document.querySelector('.photo-preview-frame img');
-        const previewBtn = document.querySelector('.photo-preview-frame');
-        if (previewImg) previewImg.src = resized;
-        if (previewBtn) previewBtn.dataset.src = resized;
-      },
-      function (msg, clearPreview) {
-        el.value = '';
-        if (clearPreview) { LP.draft.foto = null; LP.render(); }
-        LP.toast(msg, 'error');
-      }
-    );
+    if (!Array.isArray(LP.draft.fotos)) LP.draft.fotos = LP.draft.foto ? [LP.draft.foto] : [];
+    LP.adicionarFotosArquivos(el.files, LP.draft, function () { LP.render(); });
+    el.value = '';
   };
   LP.actions['remover-foto'] = function (el) {
     const form = el.closest('form');
     if (form) capturar(form);
-    LP.draft.foto = null;
+    if (!Array.isArray(LP.draft.fotos)) LP.draft.fotos = LP.draft.foto ? [LP.draft.foto] : [];
+    const idx = Number(el.dataset.idx);
+    if (idx >= 0 && idx < LP.draft.fotos.length) LP.draft.fotos.splice(idx, 1);
+    else LP.draft.fotos = [];
+    LP.draft.foto = LP.draft.fotos[0] || null;
+    LP.render();
+  };
+  LP.actions['capa-foto'] = function (el) {
+    const form = el.closest('form');
+    if (form) capturar(form);
+    const idx = Number(el.dataset.idx);
+    if (!Array.isArray(LP.draft.fotos) || !(idx > 0 && idx < LP.draft.fotos.length)) return;
+    const chosen = LP.draft.fotos.splice(idx, 1)[0];
+    LP.draft.fotos.unshift(chosen);
+    LP.draft.foto = LP.draft.fotos[0] || null;
     LP.render();
   };
   LP.actions['login-then'] = function (el, ev) { ev.preventDefault(); LP.afterLogin = el.dataset.next; LP.go('#/login'); };
@@ -760,9 +898,10 @@
     const htmlBtn = btn ? btn.innerHTML : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Cadastrando…'; }
     try {
+      const fotosEnvio = Array.isArray(d.fotos) ? d.fotos.slice() : (d.foto ? [d.foto] : []);
       const item = await LP.store.cadastrar({
         nome: d.nome.trim(), categoria: d.categoria, descricao: d.descricao.trim(), local: d.local,
-        achadoEm: new Date(d.achadoEm).toISOString(), foto: d.foto, sensivel: d.sensivel
+        achadoEm: new Date(d.achadoEm).toISOString(), foto: fotosEnvio[0] || null, fotos: fotosEnvio, sensivel: d.sensivel
       });
       LP.draft = {};
       LP.go('#/cadastrado/' + item.id);
