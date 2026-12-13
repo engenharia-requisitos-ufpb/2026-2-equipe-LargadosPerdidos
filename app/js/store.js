@@ -125,8 +125,16 @@
     };
   }
 
-  function mapItem(row, aud, recusasList, sessao) {
+  const MAX_FOTOS_ITEM = 5;
+  LP.MAX_FOTOS_ITEM = MAX_FOTOS_ITEM;
+
+  function mapItem(row, aud, recusasList, imagensList, sessao) {
     const g = !!(sessao && sessao.perfil === 'gestor');
+    const fotos = row.sensivel
+      ? []
+      : (imagensList && imagensList.length
+          ? imagensList.map(function (im) { return im.url; })
+          : (row.foto ? [row.foto] : []));
     const it = {
       id: row.id,
       nome: row.nome,
@@ -136,7 +144,8 @@
       achadoEm: row.achado_em,
       entrada: row.entrada,
       abandonadoEm: row.abandonado_em || null,
-      foto: row.sensivel ? null : (row.foto || null),
+      foto: fotos[0] || null,
+      fotos: fotos,
       sensivel: !!row.sensivel,
       status: row.status,
       cadastradoPor: null,
@@ -224,7 +233,8 @@
 
       const reqs = [
         sb.from('config').select('prazo_dias, horario, local_retirada, criterios, categorias, ultima_verificacao').eq('id', 1).maybeSingle(),
-        sb.from('itens').select('*').order('entrada', { ascending: false })
+        sb.from('itens').select('*').order('entrada', { ascending: false }),
+        sb.from('item_imagens').select('id, item_id, url, ordem, criado_em').order('ordem', { ascending: true })
       ];
       if (g) {
         reqs.push(sb.from('itens_auditoria').select('item_id, cadastrado_por, solicitacao, devolucao, destinacao, log'));
@@ -236,22 +246,30 @@
       const results = await Promise.all(reqs);
       const cfgRes = results[0];
       const itensRes = results[1];
+      const imgRes = results[2];
       if (cfgRes.error) throw cfgRes.error;
       if (itensRes.error) throw itensRes.error;
+      if (imgRes.error) throw imgRes.error;
+
+      const imgMap = {};
+      (imgRes.data || []).forEach(function (im) {
+        if (!imgMap[im.item_id]) imgMap[im.item_id] = [];
+        imgMap[im.item_id].push(im);
+      });
 
       const audMap = {};
       const recMap = {};
       if (g) {
-        if (results[2].error) throw results[2].error;
         if (results[3].error) throw results[3].error;
-        (results[2].data || []).forEach(function (a) { audMap[a.item_id] = a; });
-        (results[3].data || []).forEach(function (r) {
+        if (results[4].error) throw results[4].error;
+        (results[3].data || []).forEach(function (a) { audMap[a.item_id] = a; });
+        (results[4].data || []).forEach(function (r) {
           if (!recMap[r.item_id]) recMap[r.item_id] = [];
           recMap[r.item_id].push(r);
         });
       } else if (s) {
-        if (results[2].error) throw results[2].error;
-        (results[2].data || []).forEach(function (r) {
+        if (results[3].error) throw results[3].error;
+        (results[3].data || []).forEach(function (r) {
           if (!recMap[r.item_id]) recMap[r.item_id] = [];
           recMap[r.item_id].push(r);
         });
@@ -259,7 +277,7 @@
 
       state.config = mapConfig(cfgRes.data);
       state.itens = (itensRes.data || []).map(function (row) {
-        return mapItem(row, audMap[row.id], recMap[row.id], s);
+        return mapItem(row, audMap[row.id], recMap[row.id], imgMap[row.id], s);
       });
       lastSyncAt = Date.now();
       return state;
@@ -361,6 +379,23 @@
     return pub.data.publicUrl;
   }
 
+  async function uploadFotos(fotosInput, sensivel) {
+    if (sensivel) return [];
+    const brutas = Array.isArray(fotosInput)
+      ? fotosInput
+      : (fotosInput ? [fotosInput] : []);
+    const validas = brutas.filter(function (f) { return typeof f === 'string' && f.trim().length > 0; });
+    if (validas.length > MAX_FOTOS_ITEM) {
+      throw new Error('Limite máximo de ' + MAX_FOTOS_ITEM + ' fotos por item.');
+    }
+    const urls = [];
+    for (let i = 0; i < validas.length; i++) {
+      const url = await uploadFoto(validas[i], false);
+      if (url) urls.push(url);
+    }
+    return urls;
+  }
+
   LP.store = {
     client: sb,
     load: load,
@@ -418,18 +453,20 @@
       await sync();
     },
 
-    /* RF03 + RF04 */
+    /* RF03 + RF04 + múltiplas fotos (até 5) */
     cadastrar: async function (dados) {
       const sensivel = !!dados.sensivel || dados.categoria === 'documentos';
-      const fotoUrl = await uploadFoto(dados.foto, sensivel);
+      const fotosOrig = Array.isArray(dados.fotos) ? dados.fotos : (dados.foto ? [dados.foto] : []);
+      const fotosUrls = await uploadFotos(fotosOrig, sensivel);
       const res = await sb.rpc('cadastrar_item', {
         p_nome: dados.nome,
         p_categoria: dados.categoria,
         p_descricao: dados.descricao,
         p_local: dados.local,
         p_achado_em: dados.achadoEm,
-        p_foto: fotoUrl,
-        p_sensivel: sensivel
+        p_foto: fotosUrls[0] || null,
+        p_sensivel: sensivel,
+        p_fotos: fotosUrls
       });
       if (res.error) throw new Error(traduzirErro(res.error));
       await sync();
@@ -570,7 +607,11 @@
     editarItem: async function (id, dados) {
       if (!isGestor()) throw new Error('Apenas o gestor pode editar cadastros.');
       const sensivel = !!dados.sensivel;
-      const fotoUrl = dados.foto === undefined ? (find(id) && find(id).foto) : await uploadFoto(dados.foto, sensivel);
+      const atual = find(id);
+      const fotosInput = Array.isArray(dados.fotos)
+        ? dados.fotos
+        : (dados.foto !== undefined ? (dados.foto ? [dados.foto] : []) : (atual && Array.isArray(atual.fotos) ? atual.fotos : []));
+      const fotosUrls = await uploadFotos(fotosInput, sensivel);
       const res = await sb.rpc('editar_item', {
         p_item_id: id,
         p_nome: dados.nome,
@@ -578,8 +619,9 @@
         p_descricao: dados.descricao,
         p_local: dados.local,
         p_achado_em: dados.achadoEm,
-        p_foto: fotoUrl,
-        p_sensivel: sensivel
+        p_foto: fotosUrls[0] || null,
+        p_sensivel: sensivel,
+        p_fotos: fotosUrls
       });
       if (res.error) throw new Error(traduzirErro(res.error));
       await sync();
