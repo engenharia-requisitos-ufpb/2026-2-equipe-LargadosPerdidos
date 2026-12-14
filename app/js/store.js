@@ -86,6 +86,35 @@
     return Math.round((lim - hoje) / LP.DAY);
   };
 
+  // RF21: uma linha por item, mesmo se entrada e saída estiverem no período.
+  LP.movimentacoes = function (itens, filtros) {
+    let inicio = -Infinity, fim = Infinity;
+    if (filtros.filtroPeriodo === 'personalizado') {
+      if (filtros.de) inicio = Date.parse(filtros.de + 'T00:00:00');
+      if (filtros.ate) {
+        const seguinte = new Date(filtros.ate + 'T00:00:00');
+        fim = seguinte.setDate(seguinte.getDate() + 1);
+      }
+    } else if (filtros.filtroPeriodo) {
+      inicio = Date.now() - Number(filtros.filtroPeriodo) * LP.DAY;
+    }
+    function noPeriodo(data) {
+      const t = Date.parse(data);
+      return t >= inicio && t < fim;
+    }
+    const resultado = [];
+    itens.forEach(function (item) {
+      const saida = item.devolucao?.em || item.destinacao?.em || item.saidaRegistrada;
+      const entrou = filtros.movimento !== 'saida' && noPeriodo(item.entrada);
+      const saiu = filtros.movimento !== 'entrada' && noPeriodo(saida);
+      if (!entrou && !saiu) return;
+      const movimentoEm = saiu && (!entrou || Date.parse(saida) >= Date.parse(item.entrada))
+        ? saida : item.entrada;
+      resultado.push({ ...item, saida, movimentoEm });
+    });
+    return resultado;
+  };
+
   /* Critérios de ordenação do catálogo e da listagem do gestor (Issue #11 / Issue #23) */
   LP.ORDENACOES = [
     { id: 'recentes', nome: 'Mais recentes' },
@@ -244,6 +273,7 @@
       }
     }
 
+    if (g) it.saidaRegistrada = row.devolvido_em || row.destinado_em || null;
     if (g && aud && aud.devolucao) {
       it.devolucao = aud.devolucao;
     } else if (sessao && row.solicitante_id === sessao.id && row.devolvido_em) {
