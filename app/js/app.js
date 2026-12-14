@@ -280,6 +280,9 @@
 
   /* ---------- eventos delegados ---------- */
   document.addEventListener('click', function (ev) {
+    if (!ev.target.closest('[data-sort-root]') && LP.closeSortMenus) {
+      LP.closeSortMenus();
+    }
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const fn = LP.actions[el.dataset.action];
@@ -314,18 +317,38 @@
   document.addEventListener('change', handleInput);
 
   document.addEventListener('keydown', function (ev) {
-    if (!$modal.classList.contains('open')) return;
-    if (ev.key === 'Escape') { closeModal(); return; }
-    if (!LP._photoZoom) return;
-    if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); LP._photoZoom.zoomIn(); }
-    else if (ev.key === '-') { ev.preventDefault(); LP._photoZoom.zoomOut(); }
-    else if (ev.key === '0') { ev.preventDefault(); LP._photoZoom.reset(); }
+    if ($modal.classList.contains('open')) {
+      if (ev.key === 'Escape') { closeModal(); return; }
+      if (!LP._photoZoom) return;
+      if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); LP._photoZoom.zoomIn(); }
+      else if (ev.key === '-') { ev.preventDefault(); LP._photoZoom.zoomOut(); }
+      else if (ev.key === '0') { ev.preventDefault(); LP._photoZoom.reset(); }
+      return;
+    }
+    const openSort = document.querySelector('[data-sort-root].is-open');
+    if (!openSort) return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      if (LP.closeSortMenus) LP.closeSortMenus({ restoreFocus: true });
+      return;
+    }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const opts = Array.prototype.slice.call(openSort.querySelectorAll('.sort-option'));
+      if (!opts.length) return;
+      ev.preventDefault();
+      const idx = opts.indexOf(document.activeElement);
+      const next = idx < 0
+        ? (ev.key === 'ArrowDown' ? 0 : opts.length - 1)
+        : (idx + (ev.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+      opts[next].focus();
+    }
   });
 
   const FORM_VIEWS = { login: 1, cadastrar: 1, g_editar: 1, g_devolucao: 1, g_destinacao: 1, g_config: 1 };
 
   function podeRenderEmSegundoPlano() {
     if ($modal.classList.contains('open')) return false;
+    if (document.querySelector('[data-sort-root].is-open')) return false;
     if (FORM_VIEWS[current.view]) return false;
     const act = document.activeElement;
     if (act && $app.contains(act) && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)) return false;
@@ -341,6 +364,7 @@
 
   window.addEventListener('hashchange', function () {
     if ($modal.classList.contains('open')) closeModal();
+    if (LP.closeSortMenus) LP.closeSortMenus();
     LP.render();
     sincronizarSePreciso();
   });

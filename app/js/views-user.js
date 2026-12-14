@@ -2,7 +2,8 @@
 (function (LP) {
   const I = LP.icon, E = LP.esc;
   const MAX_FOTO_BYTES = 13 * 1024 * 1024;
-  LP.ui = LP.ui || { q: '', cat: '', local: '', periodo: '', filtrosAbertos: false, mostrarCodigo: false };
+  LP.ui = LP.ui || { q: '', cat: '', local: '', periodo: '', ordem: 'recentes', ordemAberta: false, filtrosAbertos: false, mostrarCodigo: false };
+  if (!LP.ui.ordem) LP.ui.ordem = 'recentes';
   LP.views = LP.views || {};
   LP.actions = LP.actions || {};
 
@@ -237,6 +238,16 @@
   }
   LP.opcoesLocais = opcoesLocais;
 
+  function prazoMeta(it) {
+    const dias = LP.diasRestantes(it);
+    const dataLim = LP.fmt.curta(LP.dataLimite(it));
+    if (dias < 0) return '<p class="meta meta-expired">' + I('clock', 14) + 'Prazo venceu em ' + dataLim + '</p>';
+    if (dias === 0) return '<p class="meta meta-expired">' + I('clock', 14) + 'Prazo vence hoje (' + dataLim + ')</p>';
+    if (dias === 1) return '<p class="meta meta-expired">' + I('clock', 14) + 'Vence amanhã (' + dataLim + ')</p>';
+    if (dias <= 7) return '<p class="meta meta-expired">' + I('clock', 14) + 'Vence em ' + dias + ' dias (' + dataLim + ')</p>';
+    return '<p class="meta">' + I('clock', 14) + 'Guarda até ' + dataLim + ' (' + dias + ' dias)</p>';
+  }
+
   function itemCard(it) {
     const c = LP.categoria(it.categoria);
     const rel = LP.fmt.relativo(it.achadoEm);
@@ -246,6 +257,7 @@
       '<h3>' + E(it.nome) + '</h3>' +
       '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>' +
       '<p class="meta' + (rel === 'hoje' ? ' meta-today' : '') + '">' + I('calendar', 14) + 'Achado ' + rel + '</p>' +
+      (LP.ui.ordem === 'prazo' ? prazoMeta(it) : '') +
       '</div></a>';
   }
 
@@ -381,7 +393,7 @@
   function filtrar() {
     const ui = LP.ui, q = ui.q.trim().toLowerCase();
     const limite = ui.periodo ? Date.now() - Number(ui.periodo) * LP.DAY : 0;
-    return LP.store.state.itens
+    const filtrados = LP.store.state.itens
       .filter(function (it) {
         return it.status === 'disponivel' ||
           (it.status === 'solicitado' && (!it.solicitacao || it.solicitacao.statusOrigem !== 'abandonado'));
@@ -392,27 +404,117 @@
       .filter(function (it) {
         if (!q) return true;
         return (it.nome + ' ' + it.descricao + ' ' + it.local + ' ' + it.id + ' ' + LP.categoria(it.categoria).nome).toLowerCase().indexOf(q) >= 0;
-      })
-      .sort(function (a, b) { return new Date(b.achadoEm) - new Date(a.achadoEm); });
+      });
+    return LP.ordenarItens(filtrados, ui.ordem, { campoData: 'achadoEm' });
   }
 
-  function catalogoLista() {
-    const itens = filtrar();
-    const ativos = (LP.ui.local ? 1 : 0) + (LP.ui.periodo ? 1 : 0);
-    let html = '<div class="result-line"><span><strong>' + itens.length + '</strong> ' + (itens.length === 1 ? 'item encontrado' : 'itens encontrados') + '</span>' +
-      (LP.ui.q || LP.ui.cat || ativos ? '<button type="button" class="link-btn" data-action="limpar-filtros">Limpar filtros</button>' : '<span class="muted">mais recentes primeiro</span>') + '</div>';
-    if (!itens.length) {
-      html += '<div class="empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nada por aqui</h3>' +
-        '<p>Nenhum item combina com a busca. Tente outra palavra ou limpe os filtros.</p></div>';
-    } else {
-      html += '<div class="item-list">' + itens.map(itemCard).join('') + '</div>';
-    }
-    return html;
+  function catalogoContagem(itens) {
+    const lista = itens || filtrar();
+    const ui = LP.ui;
+    const ativos = (ui.local ? 1 : 0) + (ui.periodo ? 1 : 0);
+    const temFiltro = !!(ui.q || ui.cat || ativos);
+    const ordemAlterada = !!(ui.ordem && ui.ordem !== 'recentes');
+    return '<span><strong>' + lista.length + '</strong> ' + (lista.length === 1 ? 'item encontrado' : 'itens encontrados') + '</span>' +
+      (temFiltro
+        ? '<button type="button" class="link-btn" data-action="limpar-filtros">Limpar filtros</button>'
+        : (ordemAlterada ? '<button type="button" class="link-btn" data-action="resetar-ordem">Ordem padrão</button>' : ''));
   }
+
+  function catalogoLista(itens) {
+    const lista = itens || filtrar();
+    if (!lista.length) {
+      return '<div class="empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nada por aqui</h3>' +
+        '<p>Nenhum item combina com a busca. Tente outra palavra ou limpe os filtros.</p></div>';
+    }
+    return '<div class="item-list">' + lista.map(itemCard).join('') + '</div>';
+  }
+
+  LP.renderSortControl = function (opts) {
+    opts = opts || {};
+    const scope = opts.scope || 'user';
+    const currentId = opts.value || 'recentes';
+    const open = !!opts.open;
+    const compact = !!opts.compact;
+    const id = opts.id || ('sort-' + scope);
+    const active = currentId !== 'recentes';
+    const current = LP.ORDENACOES.find(function (o) { return o.id === currentId; }) || LP.ORDENACOES[0];
+    const iconSize = compact ? 18 : 20;
+    const caretSize = compact ? 16 : 18;
+    return '<div class="sort-field' + (compact ? ' sort-field-inline' : '') + (open ? ' is-open' : '') + '" data-sort-root="' + E(scope) + '">' +
+      '<span class="sort-field-label" id="' + E(id) + '-label">' + E(opts.label || 'Ordenar por') + '</span>' +
+      '<div class="sort-dropdown">' +
+      '<button type="button" class="sort-trigger' + (active ? ' on' : '') + '"' +
+      ' data-action="toggle-sort" data-scope="' + E(scope) + '"' +
+      ' aria-haspopup="listbox" aria-expanded="' + (open ? 'true' : 'false') + '"' +
+      ' aria-labelledby="' + E(id) + '-label ' + E(id) + '-val">' +
+      '<span class="sort-icon" aria-hidden="true">' + I('sort', iconSize) + '</span>' +
+      '<span class="sort-value" id="' + E(id) + '-val">' + E(current.nome) + '</span>' +
+      '<span class="sort-caret" aria-hidden="true">' + I('chevronDown', caretSize) + '</span>' +
+      '</button>' +
+      '<ul class="sort-menu" role="listbox" aria-labelledby="' + E(id) + '-label"' + (open ? '' : ' hidden') + '>' +
+      LP.ORDENACOES.map(function (o) {
+        const sel = o.id === current.id;
+        return '<li role="presentation"><button type="button" role="option" class="sort-option' + (sel ? ' is-selected' : '') + '"' +
+          ' aria-selected="' + (sel ? 'true' : 'false') + '"' +
+          ' data-action="select-sort" data-scope="' + E(scope) + '" data-value="' + E(o.id) + '">' +
+          '<span>' + E(o.nome) + '</span>' +
+          (sel ? '<span class="sort-check" aria-hidden="true">' + I('check', 18) + '</span>' : '') +
+          '</button></li>';
+      }).join('') +
+      '</ul></div></div>';
+  };
+
+  LP.closeSortMenus = function (opts) {
+    opts = opts || {};
+    let changed = false;
+    if (LP.ui && LP.ui.ordemAberta) { LP.ui.ordemAberta = false; changed = true; }
+    if (LP.gui && LP.gui.ordemAberta) { LP.gui.ordemAberta = false; changed = true; }
+    document.querySelectorAll('[data-sort-root].is-open').forEach(function (root) {
+      root.classList.remove('is-open');
+      const trig = root.querySelector('.sort-trigger');
+      const menu = root.querySelector('.sort-menu');
+      if (trig) trig.setAttribute('aria-expanded', 'false');
+      if (menu) menu.hidden = true;
+      if (opts.restoreFocus && trig) trig.focus();
+      changed = true;
+    });
+    return changed;
+  };
+
+  LP.actions['toggle-sort'] = function (el) {
+    const scope = el.dataset.scope || 'user';
+    const root = el.closest('[data-sort-root]');
+    if (!root) return;
+    const isOpen = root.classList.contains('is-open');
+    LP.closeSortMenus();
+    if (!isOpen) {
+      root.classList.add('is-open');
+      el.setAttribute('aria-expanded', 'true');
+      const menu = root.querySelector('.sort-menu');
+      if (menu) menu.hidden = false;
+      if (scope === 'gestor' && LP.gui) LP.gui.ordemAberta = true;
+      else LP.ui.ordemAberta = true;
+    }
+  };
+
+  LP.actions['select-sort'] = function (el) {
+    const scope = el.dataset.scope || 'user';
+    const val = el.dataset.value || 'recentes';
+    if (scope === 'gestor' && LP.gui) {
+      LP.gui.ordem = val;
+      LP.gui.ordemAberta = false;
+    } else {
+      LP.ui.ordem = val;
+      LP.ui.ordemAberta = false;
+    }
+    LP.render();
+  };
 
   LP.views.catalogo = function () {
     const ui = LP.ui, s = LP.store.state.sessao;
     const ativos = (ui.local ? 1 : 0) + (ui.periodo ? 1 : 0);
+    const ordemAtual = ui.ordem || 'recentes';
+    const itens = filtrar();
     const chips = [['', 'Todos']].concat(LP.categorias().map(function (c) { return [c.id, c.nome]; }));
     const body = header('Achados no CI', {
       nav: 'catalogo',
@@ -440,19 +542,29 @@
       '<div class="chip-scroll-wrap"><div class="chip-scroll" role="tablist" aria-label="Categorias">' + chips.map(function (c) {
         return '<button type="button" role="tab" class="cat-chip' + (ui.cat === c[0] ? ' on' : '') + '" aria-selected="' + (ui.cat === c[0]) + '" data-action="set-cat" data-cat="' + E(c[0]) + '">' + E(c[1]) + '</button>';
       }).join('') + '</div></div>' +
-      '<div data-region="lista">' + catalogoLista() + '</div>' +
+      '<div class="catalog-toolbar">' +
+      '<div class="result-line" data-region="contagem">' + catalogoContagem(itens) + '</div>' +
+      LP.renderSortControl({ scope: 'user', value: ordemAtual, open: ui.ordemAberta, id: 'sort-catalogo' }) +
+      '</div>' +
+      '<div data-region="lista">' + catalogoLista(itens) + '</div>' +
       '</div>';
     return screen(body, { tabs: 'catalogo' });
   };
 
   LP.inputs = LP.inputs || {};
-  LP.inputs.q = function (el) { LP.ui.q = el.value; LP.refreshRegion('lista', catalogoLista); };
+  LP.inputs.q = function (el) {
+    LP.ui.q = el.value;
+    const itens = filtrar();
+    LP.refreshRegion('contagem', function () { return catalogoContagem(itens); });
+    LP.refreshRegion('lista', function () { return catalogoLista(itens); });
+  };
   LP.inputs.local = function (el) { LP.ui.local = el.value; LP.render(); };
   LP.inputs.periodo = function (el) { LP.ui.periodo = el.value; LP.render(); };
   LP.inputs['mostrar-codigo'] = function (el) { LP.ui.mostrarCodigo = !!el.checked; LP.render(); };
   LP.actions['set-cat'] = function (el) { LP.ui.cat = el.dataset.cat; LP.render(); };
   LP.actions['toggle-filtros'] = function () { LP.ui.filtrosAbertos = !LP.ui.filtrosAbertos; LP.render(); };
-  LP.actions['limpar-filtros'] = function () { Object.assign(LP.ui, { q: '', cat: '', local: '', periodo: '' }); LP.render(); };
+  LP.actions['resetar-ordem'] = function () { LP.ui.ordem = 'recentes'; LP.ui.ordemAberta = false; LP.render(); };
+  LP.actions['limpar-filtros'] = function () { Object.assign(LP.ui, { q: '', cat: '', local: '', periodo: '', ordem: 'recentes', ordemAberta: false }); LP.render(); };
 
   /* ---------- Comentários nos itens (Issue #15) ---------- */
   LP.comentariosCache = LP.comentariosCache || {};

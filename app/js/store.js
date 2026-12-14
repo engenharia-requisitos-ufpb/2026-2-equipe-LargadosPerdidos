@@ -82,6 +82,56 @@
     return Math.round((lim - hoje) / LP.DAY);
   };
 
+  /* Critérios de ordenação do catálogo e da listagem do gestor (Issue #11) */
+  LP.ORDENACOES = [
+    { id: 'recentes', nome: 'Mais recentes' },
+    { id: 'antigos', nome: 'Mais antigos' },
+    { id: 'prazo', nome: 'Próximo de vencer' },
+    { id: 'nome', nome: 'Nome (A–Z)' }
+  ];
+
+  LP.ordenarItens = function (lista, ordem, opts) {
+    opts = opts || {};
+    const campoData = opts.campoData || 'achadoEm';
+    const criterio = ordem || 'recentes';
+    function ts(iso) {
+      const n = new Date(iso).getTime();
+      return isNaN(n) ? 0 : n;
+    }
+    function prioridadePrazo(it) {
+      if (it.status === 'disponivel' || it.status === 'solicitado') return 0;
+      if (it.status === 'abandonado') return 1;
+      return 2;
+    }
+    return lista.slice().sort(function (a, b) {
+      if (criterio === 'antigos') {
+        const diff = ts(a[campoData]) - ts(b[campoData]);
+        if (diff) return diff;
+        const ent = ts(a.entrada) - ts(b.entrada);
+        return ent || String(a.id || '').localeCompare(String(b.id || ''), 'pt-BR');
+      }
+      if (criterio === 'prazo') {
+        const pa = prioridadePrazo(a), pb = prioridadePrazo(b);
+        if (pa !== pb) return pa - pb;
+        if (pa < 2) {
+          const lim = ts(LP.dataLimite(a)) - ts(LP.dataLimite(b));
+          if (lim) return lim;
+        }
+        const diff = ts(b[campoData]) - ts(a[campoData]);
+        return diff || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' });
+      }
+      if (criterio === 'nome') {
+        const cmp = String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' });
+        if (cmp) return cmp;
+        return ts(b[campoData]) - ts(a[campoData]);
+      }
+      const diff = ts(b[campoData]) - ts(a[campoData]);
+      if (diff) return diff;
+      const ent = ts(b.entrada) - ts(a.entrada);
+      return ent || String(b.id || '').localeCompare(String(a.id || ''), 'pt-BR');
+    });
+  };
+
   function find(id) {
     return state.itens.find(function (i) { return i.id === id; });
   }
