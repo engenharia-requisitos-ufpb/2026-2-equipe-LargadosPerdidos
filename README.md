@@ -16,6 +16,11 @@
 
 Esse foi um projeto desenvolvido por discentes do *[Centro de Informática](http://ci.ufpb.br/)*, localizado na *[Rua dos Escoteiros S/N - Mangabeira - João Pessoa - Paraíba - Brasil](https://g.co/kgs/xobLzCE)*. O projeto consiste na especificação de requisitos, prototipação, validação e desenvolvimento do sistema web **Largados & Perdidos**, criado para modernizar e organizar o serviço de achados e perdidos da secretaria do CI. A avaliação do projeto compreende tanto a qualidade dos artefatos de Engenharia de Requisitos quanto a validação prática e o funcionamento da solução entregue.
 
+<p align="center">
+  <a href="#readme-top">
+    <img src="./app/assets/mascote.webp" width="280" alt="Mascote Largados & Perdidos">
+  </a>
+</p>
 ### :crocodile: Autores:
 
 - :mag: *[Eduardo Asfuri Carvalho](https://github.com/Asfuri)*
@@ -28,12 +33,6 @@ Esse foi um projeto desenvolvido por discentes do *[Centro de Informática](http
 ### :crocodile: Docente:
 
 - :mortar_board: *[Danielle Rousy Dias Ricarte](https://github.com/drousy-prof)*
-
-<p align="center">
-  <a href="#readme-top">
-    <img src="./app/assets/mascote.webp" width="280" alt="Mascote Largados & Perdidos">
-  </a>
-</p>
 
 <p align="center">
   <a href="#readme-top">
