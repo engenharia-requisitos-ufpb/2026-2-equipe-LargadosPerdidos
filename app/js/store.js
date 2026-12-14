@@ -76,6 +76,10 @@
     return new Date(new Date(item.entrada).getTime() + state.config.prazoDias * LP.DAY).toISOString();
   };
 
+  LP.dataAbandono = function (item) {
+    return (item && item.abandonadoEm) || LP.dataLimite(item);
+  };
+
   LP.diasRestantes = function (item) {
     const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
     const lim = new Date(LP.dataLimite(item)); lim.setHours(0, 0, 0, 0);
@@ -111,7 +115,7 @@
     return resultado;
   };
 
-  /* Critérios de ordenação do catálogo e da listagem do gestor (Issue #11) */
+  /* Critérios de ordenação do catálogo e da listagem do gestor (Issue #11 / Issue #23) */
   LP.ORDENACOES = [
     { id: 'recentes', nome: 'Mais recentes' },
     { id: 'antigos', nome: 'Mais antigos' },
@@ -119,10 +123,19 @@
     { id: 'nome', nome: 'Nome (A–Z)' }
   ];
 
+  LP.ORDENACOES_ABANDONADOS = LP.ORDENACOES.filter(function (o) {
+    return o.id !== 'prazo';
+  });
+
   LP.ordenarItens = function (lista, ordem, opts) {
     opts = opts || {};
     const campoData = opts.campoData || 'achadoEm';
-    const criterio = ordem || 'recentes';
+    const obterData = typeof opts.obterData === 'function'
+      ? opts.obterData
+      : function (it) { return it && it[campoData]; };
+    const opcoes = Array.isArray(opts.opcoes) && opts.opcoes.length ? opts.opcoes : LP.ORDENACOES;
+    const criterioValido = opcoes.some(function (o) { return o.id === ordem; });
+    const criterio = criterioValido ? ordem : ((opcoes[0] && opcoes[0].id) || 'recentes');
     function ts(iso) {
       const n = new Date(iso).getTime();
       return isNaN(n) ? 0 : n;
@@ -134,7 +147,7 @@
     }
     return lista.slice().sort(function (a, b) {
       if (criterio === 'antigos') {
-        const diff = ts(a[campoData]) - ts(b[campoData]);
+        const diff = ts(obterData(a)) - ts(obterData(b));
         if (diff) return diff;
         const ent = ts(a.entrada) - ts(b.entrada);
         return ent || String(a.id || '').localeCompare(String(b.id || ''), 'pt-BR');
@@ -146,15 +159,15 @@
           const lim = ts(LP.dataLimite(a)) - ts(LP.dataLimite(b));
           if (lim) return lim;
         }
-        const diff = ts(b[campoData]) - ts(a[campoData]);
+        const diff = ts(obterData(b)) - ts(obterData(a));
         return diff || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' });
       }
       if (criterio === 'nome') {
         const cmp = String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' });
         if (cmp) return cmp;
-        return ts(b[campoData]) - ts(a[campoData]);
+        return ts(obterData(b)) - ts(obterData(a));
       }
-      const diff = ts(b[campoData]) - ts(a[campoData]);
+      const diff = ts(obterData(b)) - ts(obterData(a));
       if (diff) return diff;
       const ent = ts(b.entrada) - ts(a.entrada);
       return ent || String(b.id || '').localeCompare(String(a.id || ''), 'pt-BR');
@@ -679,6 +692,7 @@
       const res = await sb.rpc('remover_categoria_e_migrar', { p_cat_id: id, p_novas_categorias: novas });
       if (res.error) return { ok: false, error: traduzirErro(res.error) };
       if (LP.ui && LP.ui.cat === id) LP.ui.cat = '';
+      if (LP.uiAband && LP.uiAband.cat === id) LP.uiAband.cat = '';
       await sync();
       return { ok: true, movidos: Number(res.data) || 0 };
     },

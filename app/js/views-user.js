@@ -4,6 +4,8 @@
   const MAX_FOTO_BYTES = 13 * 1024 * 1024;
   LP.ui = LP.ui || { q: '', cat: '', local: '', periodo: '', ordem: 'recentes', ordemAberta: false, filtrosAbertos: false, mostrarCodigo: false };
   if (!LP.ui.ordem) LP.ui.ordem = 'recentes';
+  LP.uiAband = LP.uiAband || { q: '', cat: '', local: '', periodo: '', ordem: 'recentes', ordemAberta: false, filtrosAbertos: false, mostrarCodigo: false };
+  if (!LP.uiAband.ordem) LP.uiAband.ordem = 'recentes';
   LP.views = LP.views || {};
   LP.actions = LP.actions || {};
 
@@ -429,15 +431,23 @@
     return '<div class="item-list">' + lista.map(itemCard).join('') + '</div>';
   }
 
+  function sortStateForScope(scope) {
+    if (scope === 'gestor') return LP.gui || null;
+    if (scope === 'abandonados') return LP.uiAband;
+    return LP.ui;
+  }
+
   LP.renderSortControl = function (opts) {
     opts = opts || {};
     const scope = opts.scope || 'user';
-    const currentId = opts.value || 'recentes';
+    const options = Array.isArray(opts.options) && opts.options.length ? opts.options : LP.ORDENACOES;
+    const defaultId = opts.defaultValue || (options[0] && options[0].id) || 'recentes';
+    const currentId = opts.value || defaultId;
     const open = !!opts.open;
     const compact = !!opts.compact;
     const id = opts.id || ('sort-' + scope);
-    const active = currentId !== 'recentes';
-    const current = LP.ORDENACOES.find(function (o) { return o.id === currentId; }) || LP.ORDENACOES[0];
+    const current = options.find(function (o) { return o.id === currentId; }) || options[0];
+    const active = current.id !== defaultId;
     const iconSize = compact ? 18 : 20;
     const caretSize = compact ? 16 : 18;
     return '<div class="sort-field' + (compact ? ' sort-field-inline' : '') + (open ? ' is-open' : '') + '" data-sort-root="' + E(scope) + '">' +
@@ -452,7 +462,7 @@
       '<span class="sort-caret" aria-hidden="true">' + I('chevronDown', caretSize) + '</span>' +
       '</button>' +
       '<ul class="sort-menu" role="listbox" aria-labelledby="' + E(id) + '-label"' + (open ? '' : ' hidden') + '>' +
-      LP.ORDENACOES.map(function (o) {
+      options.map(function (o) {
         const sel = o.id === current.id;
         return '<li role="presentation"><button type="button" role="option" class="sort-option' + (sel ? ' is-selected' : '') + '"' +
           ' aria-selected="' + (sel ? 'true' : 'false') + '"' +
@@ -468,6 +478,7 @@
     opts = opts || {};
     let changed = false;
     if (LP.ui && LP.ui.ordemAberta) { LP.ui.ordemAberta = false; changed = true; }
+    if (LP.uiAband && LP.uiAband.ordemAberta) { LP.uiAband.ordemAberta = false; changed = true; }
     if (LP.gui && LP.gui.ordemAberta) { LP.gui.ordemAberta = false; changed = true; }
     document.querySelectorAll('[data-sort-root].is-open').forEach(function (root) {
       root.classList.remove('is-open');
@@ -492,20 +503,18 @@
       el.setAttribute('aria-expanded', 'true');
       const menu = root.querySelector('.sort-menu');
       if (menu) menu.hidden = false;
-      if (scope === 'gestor' && LP.gui) LP.gui.ordemAberta = true;
-      else LP.ui.ordemAberta = true;
+      const st = sortStateForScope(scope);
+      if (st) st.ordemAberta = true;
     }
   };
 
   LP.actions['select-sort'] = function (el) {
     const scope = el.dataset.scope || 'user';
     const val = el.dataset.value || 'recentes';
-    if (scope === 'gestor' && LP.gui) {
-      LP.gui.ordem = val;
-      LP.gui.ordemAberta = false;
-    } else {
-      LP.ui.ordem = val;
-      LP.ui.ordemAberta = false;
+    const st = sortStateForScope(scope);
+    if (st) {
+      st.ordem = val;
+      st.ordemAberta = false;
     }
     LP.render();
   };
@@ -805,7 +814,7 @@
       '<div><dt>' + I('calendar', 18) + 'Quando</dt><dd>' + LP.fmt.dataHora(it.achadoEm) + '</dd></div>' +
       '<div><dt>' + I('tag', 18) + 'Categoria</dt><dd>' + E(c.nome) + '</dd></div>' +
       (ehAband
-        ? '<div><dt>' + I('alert', 18) + 'Prazo</dt><dd>Venceu em ' + LP.fmt.data(LP.dataLimite(it)) + '</dd></div>'
+        ? '<div><dt>' + I('alert', 18) + 'Prazo</dt><dd>Venceu em ' + LP.fmt.data(LP.dataAbandono(it)) + '</dd></div>'
         : '<div><dt>' + I('clock', 18) + 'Fica guardado até</dt><dd>' + LP.fmt.data(LP.dataLimite(it)) + (dias <= 7 && dias >= 0 ? ' <span class="chip st-old">' + (dias === 0 ? 'vence hoje' : dias + ' dias') + '</span>' : '') + '</dd></div>') +
       '</dl>' +
       (footer ? '<div class="detail-cta-desk">' + footer + '</div>' : '') +
@@ -1039,35 +1048,126 @@
     return screen(header('Cadastro concluído', { back: '#/catalogo' }) + body, { tabs: 'cadastrar' });
   };
 
-  /* ---------- 5 · Catálogo de abandonados (RF18, RF19) ---------- */
-  LP.views.abandonados = function () {
-    const st = LP.store.state, s = st.sessao;
-    const itens = st.itens.filter(function (i) {
+  /* ---------- 5 · Catálogo de abandonados (RF18, RF19, RNF04) ---------- */
+  function itensAbandonadosBase() {
+    return LP.store.state.itens.filter(function (i) {
       return i.status === 'abandonado' ||
         (i.status === 'solicitado' && i.solicitacao && i.solicitacao.statusOrigem === 'abandonado');
-    }).sort(function (a, b) { return new Date(b.abandonadoEm || b.entrada) - new Date(a.abandonadoEm || a.entrada); });
+    });
+  }
+
+  function filtrarAbandonados(base) {
+    const ui = LP.uiAband, q = ui.q.trim().toLowerCase();
+    const limite = ui.periodo ? Date.now() - Number(ui.periodo) * LP.DAY : 0;
+    const origem = base || itensAbandonadosBase();
+    const filtrados = origem
+      .filter(function (it) { return !ui.cat || it.categoria === ui.cat; })
+      .filter(function (it) { return !ui.local || it.local === ui.local; })
+      .filter(function (it) { return !limite || new Date(LP.dataAbandono(it)).getTime() >= limite; })
+      .filter(function (it) {
+        if (!q) return true;
+        return ((it.nome || '') + ' ' + (it.descricao || '') + ' ' + (it.local || '') + ' ' + (it.id || '') + ' ' + LP.categoria(it.categoria).nome).toLowerCase().indexOf(q) >= 0;
+      });
+    return LP.ordenarItens(filtrados, ui.ordem, {
+      obterData: LP.dataAbandono,
+      opcoes: LP.ORDENACOES_ABANDONADOS
+    });
+  }
+
+  function abandonadoCard(it) {
+    const s = LP.store.state.sessao;
+    const c = LP.categoria(it.categoria);
+    const minha = it.status === 'solicitado' && it.solicitacao && s && it.solicitacao.matricula === s.matricula;
+    return '<a class="item-card" href="#/item/' + it.id + '">' + LP.thumb(it, 'md') +
+      '<div class="item-card-body"><div class="item-card-top"><div class="item-card-kicker">' + (LP.uiAband.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChip(it.status) + '</div>' +
+      '<h3>' + E(it.nome) + '</h3>' +
+      '<p class="meta meta-expired">' + I('alert', 14) + 'Venceu em ' + LP.fmt.data(LP.dataAbandono(it)) + '</p>' +
+      (minha ? '<p class="meta meta-ok">' + I('check', 14) + 'Você solicitou o reaproveitamento</p>' : '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>') +
+      '</div></a>';
+  }
+
+  function abandonadosContagem(itens) {
+    const lista = itens || filtrarAbandonados();
+    const ui = LP.uiAband;
+    const ativos = (ui.local ? 1 : 0) + (ui.periodo ? 1 : 0);
+    const temFiltro = !!(ui.q || ui.cat || ativos);
+    const ordemAtual = LP.ORDENACOES_ABANDONADOS.some(function (o) { return o.id === ui.ordem; }) ? ui.ordem : 'recentes';
+    const ordemAlterada = ordemAtual !== 'recentes';
+    return '<span><strong>' + lista.length + '</strong> ' + (lista.length === 1 ? 'item encontrado' : 'itens encontrados') + '</span>' +
+      (temFiltro
+        ? '<button type="button" class="link-btn" data-action="aband-limpar-filtros">Limpar filtros</button>'
+        : (ordemAlterada ? '<button type="button" class="link-btn" data-action="aband-resetar-ordem">Ordem padrão</button>' : ''));
+  }
+
+  function abandonadosLista(itens, totalBase) {
+    const total = totalBase != null ? totalBase : itensAbandonadosBase().length;
+    const lista = itens || filtrarAbandonados();
+    if (!lista.length) {
+      if (!total) {
+        return '<div class="empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nenhum item abandonado</h3>' +
+          '<p>Todos os itens vencidos já tiveram destino.</p></div>';
+      }
+      return '<div class="empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nada por aqui</h3>' +
+        '<p>Nenhum item abandonado combina com a busca. Tente outra palavra ou limpe os filtros.</p></div>';
+    }
+    return '<div class="item-list">' + lista.map(abandonadoCard).join('') + '</div>';
+  }
+
+  LP.views.abandonados = function () {
+    const st = LP.store.state, ui = LP.uiAband;
+    const base = itensAbandonadosBase();
+    const itens = filtrarAbandonados(base);
     const doados = st.itens.filter(function (i) { return i.status === 'destinado'; }).length;
+    const ativos = (ui.local ? 1 : 0) + (ui.periodo ? 1 : 0);
+    const ordemAtual = ui.ordem || 'recentes';
+    const chips = [['', 'Todos']].concat(LP.categorias().map(function (c) { return [c.id, c.nome]; }));
     const body = header('Abandonados', { nav: 'abandonados', sub: 'Prazo de ' + st.config.prazoDias + ' dias vencido' }) +
       '<div class="m-body">' +
       '<div class="page-head"><div><h2>Itens abandonados</h2><p>Objetos com prazo de ' + st.config.prazoDias + ' dias vencido na secretaria.</p></div></div>' +
       '<div class="banner">' +
       '<div><strong>Ninguém veio buscar.</strong><p>Depois de ' + st.config.prazoDias + ' dias na secretaria, o item vem para cá. Itens em bom estado podem ser reaproveitados pela comunidade antes da doação.</p></div>' +
-      '<div class="banner-stats"><span><b>' + itens.length + '</b> aguardando destino</span><span><b>' + doados + '</b> já destinados</span></div>' +
+      '<div class="banner-stats"><span><b>' + base.length + '</b> aguardando destino</span><span><b>' + doados + '</b> já destinados</span></div>' +
       '</div>' +
-      (itens.length ? '<div class="item-list">' + itens.map(function (it) {
-        const c = LP.categoria(it.categoria);
-        const minha = it.status === 'solicitado' && it.solicitacao && s && it.solicitacao.matricula === s.matricula;
-        return '<a class="item-card" href="#/item/' + it.id + '">' + LP.thumb(it, 'md') +
-          '<div class="item-card-body"><div class="item-card-top"><div class="item-card-kicker">' + (LP.ui.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChip(it.status) + '</div>' +
-          '<h3>' + E(it.nome) + '</h3>' +
-          '<p class="meta meta-expired">' + I('alert', 14) + 'Venceu em ' + LP.fmt.data(LP.dataLimite(it)) + '</p>' +
-          (minha ? '<p class="meta meta-ok">' + I('check', 14) + 'Você solicitou o reaproveitamento</p>' : '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>') +
-          '</div></a>';
-      }).join('') + '</div>'
-        : '<div class="empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Nenhum item abandonado</h3><p>Todos os itens vencidos já tiveram destino.</p></div>') +
+      '<div class="search-row">' +
+      '<label class="search">' + I('search', 20) + '<input type="search" placeholder="Buscar item abandonado ou local…" value="' + E(ui.q) + '" data-input="aband-q" aria-label="Buscar itens abandonados"></label>' +
+      '<button type="button" class="icon-btn filter-btn' + (ui.filtrosAbertos || ativos ? ' on' : '') + '" data-action="aband-toggle-filtros" aria-label="Filtros" aria-expanded="' + ui.filtrosAbertos + '">' + I('filter', 20) +
+      (ativos ? '<span class="dot">' + ativos + '</span>' : '') + '</button>' +
+      '</div>' +
+      '<div class="filters"' + (ui.filtrosAbertos ? '' : ' hidden') + '>' +
+      '<label class="field field-sm"><span>Local</span><select data-input="aband-local"><option value="">Qualquer local</option>' +
+      opcoesLocais(ui.local) + '</select></label>' +
+      '<label class="field field-sm"><span>Período</span><select data-input="aband-periodo">' +
+      [['', 'Qualquer data'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias']].map(function (p) {
+        return '<option value="' + p[0] + '"' + (ui.periodo === p[0] ? ' selected' : '') + '>' + p[1] + '</option>';
+      }).join('') + '</select></label>' +
+      '<label class="filter-toggle"><input type="checkbox" data-input="aband-mostrar-codigo"' + (ui.mostrarCodigo ? ' checked' : '') + '><span>Mostrar código do item nos cartões</span></label>' +
+      '</div>' +
+      '<div class="chip-scroll-wrap"><div class="chip-scroll" role="tablist" aria-label="Categorias">' + chips.map(function (c) {
+        return '<button type="button" role="tab" class="cat-chip' + (ui.cat === c[0] ? ' on' : '') + '" aria-selected="' + (ui.cat === c[0]) + '" data-action="aband-set-cat" data-cat="' + E(c[0]) + '">' + E(c[1]) + '</button>';
+      }).join('') + '</div></div>' +
+      '<div class="catalog-toolbar">' +
+      '<div class="result-line" data-region="abandonados-contagem">' + abandonadosContagem(itens) + '</div>' +
+      LP.renderSortControl({ scope: 'abandonados', value: ordemAtual, open: ui.ordemAberta, id: 'sort-abandonados', options: LP.ORDENACOES_ABANDONADOS }) +
+      '</div>' +
+      '<div data-region="abandonados-lista">' + abandonadosLista(itens, base.length) + '</div>' +
       '</div>';
     return screen(body, { tabs: 'abandonados' });
   };
+
+  LP.inputs['aband-q'] = function (el) {
+    LP.uiAband.q = el.value;
+    const base = itensAbandonadosBase();
+    const itens = filtrarAbandonados(base);
+    LP.refreshRegion('abandonados-contagem', function () { return abandonadosContagem(itens); });
+    LP.refreshRegion('abandonados-lista', function () { return abandonadosLista(itens, base.length); });
+  };
+  LP.inputs['aband-local'] = function (el) { LP.uiAband.local = el.value; LP.render(); };
+  LP.inputs['aband-periodo'] = function (el) { LP.uiAband.periodo = el.value; LP.render(); };
+  LP.inputs['aband-mostrar-codigo'] = function (el) { LP.uiAband.mostrarCodigo = !!el.checked; LP.render(); };
+  LP.actions['aband-set-cat'] = function (el) { LP.uiAband.cat = el.dataset.cat; LP.render(); };
+  LP.actions['aband-toggle-filtros'] = function () { LP.uiAband.filtrosAbertos = !LP.uiAband.filtrosAbertos; LP.render(); };
+  LP.actions['aband-resetar-ordem'] = function () { LP.uiAband.ordem = 'recentes'; LP.uiAband.ordemAberta = false; LP.render(); };
+  LP.actions['aband-limpar-filtros'] = function () { Object.assign(LP.uiAband, { q: '', cat: '', local: '', periodo: '', ordem: 'recentes', ordemAberta: false }); LP.render(); };
 
   /* ---------- Perfil: minhas solicitações ---------- */
   LP.views.perfil = function () {
