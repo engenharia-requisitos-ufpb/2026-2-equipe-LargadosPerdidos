@@ -289,7 +289,7 @@ body[data-mode="u"] { background: var(--g-900); }
 .filter-btn { width: 46px; height: 46px; border-radius: 14px; background: var(--surface); border: 1.5px solid var(--line-2); color: var(--g-900); }
 .filter-btn.on { background: var(--g-900); color: var(--lime); border-color: var(--g-900); }
 .filter-btn .dot { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--lime); color: var(--g-950); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
-.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; background: var(--surface); border-radius: 14px; border: 1px solid var(--line); }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 12px; background: var(--surface); border-radius: 14px; border: 1px solid var(--line); }
 .filter-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .filter-toggle input { width: 17px; height: 17px; margin: 0; accent-color: var(--g-900); cursor: pointer; }
 .chip-scroll-wrap { position: relative; }
