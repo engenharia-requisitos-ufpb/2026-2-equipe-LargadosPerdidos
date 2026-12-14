@@ -1,13 +1,39 @@
 # 6. Interfaces e protótipos
 
-| Tela/fluxo | Objetivo | Requisitos atendidos | Link/arquivo | Estado da validação |
-|---|---|---|---|---|
-| UI-001 | [objetivo] | RF-001 | [link ou imagem] | Pendente |
+Os protótipos de baixa e alta fidelidade foram construídos no Marco II ([doc Marco II.pdf](Marco%20II/doc%20Marco%20II.pdf), Seção 4 — 8 telas principais) e evoluídos para a aplicação web SPA em produção em [`https://largados-e-perdidos.vercel.app/`](https://largados-e-perdidos.vercel.app/) (código em [`app/`](../app/)), que inclui 3 telas de apoio adicionais implementadas para cobrir integralmente os 21 RFs.
 
-## Diretrizes
-[acessibilidade, mensagens de erro, consistência, dispositivos, privacidade]
+## Catálogo de telas e fluxos
 
-## Lacunas e divergências
-[Funcionalidades sem tela; telas sem requisito; decisões pendentes]
+| ID | Tela / fluxo | Perfil / Dispositivo principal | Objetivo | Requisitos atendidos | Rota / referência | Estado da validação |
+|---|---|---|---|---|---|---|
+| **UI-001** | **Login e Criar Conta** | Comunidade e Gestor (mobile/desktop) | Autenticar conta existente, criar conta (toggle explícito) ou acessar o catálogo público sem entrar | `RF-001`, `RF-002`, `RNF-010` | `#/login` · [views-user.js](../app/js/views-user.js) · Marco II Tela 1 | Validado (`VAL-001`) · Flexibilizado no MVP (PR `#8`) |
+| **UI-002** | **Catálogo de Itens Achados** | Comunidade (mobile-first e desktop) | Listar itens `Disponível` e `Solicitado`, buscar por palavra-chave, filtrar (categoria, local, período, exibir código opcional) e ordenar (mais recentes, mais antigos, próximo de vencer, A–Z) | `RF-007`, `RF-008`, `RF-009`, `RNF-003`, `RNF-004` | `#/catalogo` · [views-user.js](../app/js/views-user.js) · Marco II Tela 2 | Validado (`VAL-001`: 100% localização) · Ordenação em PR `#21` |
+| **UI-003** | **Detalhe do Item, Galeria, Comentários e Retirada** | Comunidade (mobile/desktop) | Exibir galeria de até 5 fotos (ocultadas se item sensível), detalhes, localização/horário da secretaria, seção de comentários e ação de solicitar retirada ou reaproveitamento | `RF-009`, `RF-010`, `RF-011`, `RF-019`, `RNF-009`, `RN-006`, `RN-012` | `#/item/:id` · [views-user.js](../app/js/views-user.js) · Marco II Tela 3 | Validado (`VAL-001`) · Comentários (PR `#19`) e galeria (PR `#20`) |
+| **UI-004** | **Cadastrar Item Achado** (+ tela de confirmação) | Comunidade e Gestor (mobile/desktop) | Cadastrar objeto encontrado com campos obrigatórios, até 5 fotos com escolha de capa, aviso de perecíveis (`RN-001`), proteção automática LGPD para `Documentos` (`RN-006`) e exibição do código gerado (`LP-XXXX`) | `RF-003`, `RF-004`, `RF-005`, `RNF-005`, `RNF-009`, `RN-001`, `RN-010`, `RN-011` | `#/cadastrar` e `#/cadastrado/:id` · [views-user.js](../app/js/views-user.js) · Marco II Tela 4 | Validado (`VAL-001`: 100% compreensão) · Upload múltiplo em PR `#20` |
+| **UI-005** | **Catálogo de Itens Abandonados** | Comunidade (mobile/desktop) | Apresentar itens com prazo vencido, data de vencimento, contagem de itens destinados e acesso à solicitação de reaproveitamento | `RF-018`, `RF-019`, `RNF-003` | `#/abandonados` · [views-user.js](../app/js/views-user.js) · Marco II Tela 5 | Validado (`VAL-001`) · Filtros/ordenação em revisão (PR `#26`) |
+| **UI-006** | **Painel do Gestor — Solicitações Pendentes** | Gestor (desktop/mobile) | Listar pedidos pendentes e aprovados (retirada e reaproveitamento), com dados do solicitante restritos por RLS e ações de aprovar, recusar com motivo (inclusive pós-aprovação) ou ir para devolução | `RF-002`, `RF-012`, `RF-013`, `RNF-009` | `#/secretaria/solicitacoes` · [views-manager.js](../app/js/views-manager.js) · Marco II Tela 6 | Implementado em produção · Em validação E2E (`#16`) |
+| **UI-007** | **Painel do Gestor — Registrar Devolução** | Gestor (desktop/mobile) | Confirmar entrega presencial informando nome, matrícula/documento, critério de conferência (editável) e observação, ou recusar entrega se posse não comprovada | `RF-013`, `RF-014`, `RF-015`, `RN-003` | `#/secretaria/devolucao/:id` · [views-manager.js](../app/js/views-manager.js) · Marco II Tela 7 | Implementado em produção · Em validação E2E (`#16`) |
+| **UI-008** | **Painel do Gestor — Registrar Destinação** | Gestor (desktop/mobile) | Selecionar item abandonado, escolher destino (`Reaproveitamento`, `Doação` ou `Descarte`), informar beneficiário/instituição quando aplicável, data e justificativa e encerrar o ciclo do item | `RF-020`, `RN-005` | `#/secretaria/destinacao` · [views-manager.js](../app/js/views-manager.js) · Marco II Tela 8 | Implementado em produção · Em validação E2E (`#16`) |
+| **UI-009** | **Perfil do Usuário** *(tela de apoio)* | Comunidade (mobile/desktop) | Acompanhar solicitações ativas/concluídas, histórico de recusas com motivo, itens cadastrados pelo usuário e aviso transparente de privacidade/LGPD | `RF-001`, `RF-013`, `RNF-009`, `RNF-012` | `#/perfil` · [views-user.js](../app/js/views-user.js) | Implementado em produção · Em validação E2E (`#16`) |
+| **UI-010** | **Gestão de Itens, Detalhe/Histórico e Edição** *(tela de apoio)* | Gestor (desktop/mobile) | Consultar todos os itens com filtros (status, categoria, período, busca) e ordenação, inspecionar linha do tempo de auditoria, moderar comentários, editar (inclusive fotos) ou remover cadastros | `RF-006`, `RF-021`, `RN-012` | `#/secretaria/itens`, `#/secretaria/item/:id`, `#/secretaria/editar/:id` · [views-manager.js](../app/js/views-manager.js) | Implementado · Filtro entradas/saídas em revisão (PR `#27`) |
+| **UI-011** | **Configurações da Secretaria** *(tela de apoio)* | Gestor (desktop/mobile) | Configurar prazo de guarda em dias (com recálculo bidirecional), horário e local de retirada, lista editável de critérios de conferência e categorias do catálogo | `RF-005`, `RF-014`, `RF-016`, `RNF-011` | `#/secretaria/config` · [views-manager.js](../app/js/views-manager.js) | Implementado em produção · Em validação E2E (`#16`) |
 
-> Não adicionar dados reais identificáveis em capturas de tela ou links públicos.
+## Diretrizes de interface
+
+- **Identidade visual e consistência:** paleta institucional do projeto em tons de verde/lima alinhada ao mascote jacaré detetive ([`app/assets/mascote.webp`](../app/assets/mascote.webp)), tipografia *Poppins*, folha de estilos única ([`app/css/styles.css`](../app/css/styles.css)) e biblioteca interna de ícones SVG ([`app/js/icons.js`](../app/js/icons.js)).
+- **Dispositivos e responsividade (`RNF-002`, `RNF-003`):** layout *mobile-first* funcional a partir de `360 px`; no celular usa barra de abas inferior e transforma tabelas administrativas em cartões (`.table-cards`); no desktop usa barra superior (usuário) e menu lateral fixo (gestor).
+- **Acessibilidade:** semântica HTML5, atributos ARIA (`role="tablist"`, `role="listbox"`, `role="dialog"`, `aria-modal`, `aria-live="polite"` nos toasts, `aria-expanded` em filtros e dropdowns), navegação por teclado (`Escape`, `ArrowUp`/`ArrowDown` no seletor de ordenação) e restauração de foco.
+- **Mensagens de erro e prevenção de perda de dados:** validação explícita com mensagens claras por campo (`[data-error]`), modais de confirmação para ações irreversíveis (remoção, devolução, destinação, exclusão de comentário) e guarda em `podeRenderEmSegundoPlano()` (`app/js/app.js`) impedindo que sincronizações em segundo plano re-renderizem formulários ou dropdowns abertos.
+- **Privacidade na interface (`RNF-009`, `RNF-012`):** ocultação automática de fotos em itens sensíveis e na categoria `Documentos` (com aviso explícito de LGPD no formulário), aviso de retenção/finalidade no Perfil e restrição de PII exclusivamente às telas do gestor.
+
+## Lacunas e divergências rastreadas
+
+| Item | Situação / Divergência | Rastreabilidade (Issue / PR) |
+|---|---|---|
+| **Localização da secretaria na página principal** | Solicitada na validação (`VAL-001` Q16); já aparece na confirmação de cadastro e no detalhe, mas faltava destaque na home do catálogo + ajuste de centralização de ícones nas categorias do gestor. | Issue `#13` (*Doing*) |
+| **Exceção E1 do `UC-003` na visão da secretaria** | Necessidade de garantir feedback explícito e retorno ao catálogo atualizado caso um item fique indisponível simultaneamente à ação na visão da secretaria. | Issue `#12` (*Doing*) |
+| **Busca, filtros e ordenação no catálogo de abandonados** | Evolução solicitada para equiparar a usabilidade de `UI-005` (`#/abandonados`) à de `UI-002` (`#/catalogo`). | Issue `#23` / PR `#26` (*Review*) |
+| **Filtro de movimentações (entradas vs. saídas) no histórico (`RF-021`)** | Na versão atual de `UI-010`, o filtro de período considera apenas a data de entrada; ajuste adiciona filtro dedicado por entradas, saídas e período personalizado. | Issue `#22` / PR `#27` (*Review*) |
+| **Validação ponta a ponta na produção final** | Executar checklist completo no ambiente publicado (`Vercel` + `Supabase`) após o merge das issues pendentes. | Issue `#16` (*Doing* — executar por último) |
+
+> Nenhuma captura de tela ou dado público contém informações pessoais identificáveis reais; os dados de demonstração utilizam registros fictícios e nomes de teste.
