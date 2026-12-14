@@ -1,5 +1,4 @@
-/* Dados de demonstração. As datas são relativas ao dia em que o protótipo é aberto,
-   para que os prazos (RF16/RF17) sempre façam sentido na demonstração. */
+/* Constantes de domínio do app (categorias, locais padronizados do CI e configuração padrão). */
 (function (LP) {
   const DAY = 86400000;
 
