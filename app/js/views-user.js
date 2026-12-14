@@ -511,20 +511,31 @@
   };
 
   LP.views.catalogo = function () {
-    const ui = LP.ui, s = LP.store.state.sessao;
+    const ui = LP.ui, st = LP.store.state, s = st.sessao, cfg = st.config || LP.CONFIG_PADRAO;
     const ativos = (ui.local ? 1 : 0) + (ui.periodo ? 1 : 0);
     const ordemAtual = ui.ordem || 'recentes';
     const itens = filtrar();
     const chips = [['', 'Todos']].concat(LP.categorias().map(function (c) { return [c.id, c.nome]; }));
+    const localRetirada = cfg.localRetirada || LP.CONFIG_PADRAO.localRetirada;
+    const horario = cfg.horario || '';
+    const locSecretaria = '<div class="secretaria-loc" role="region" aria-label="Localização da secretaria">' +
+      '<span class="secretaria-loc-ic" aria-hidden="true">' + I('pin', 16) + '</span>' +
+      '<div class="secretaria-loc-text">' +
+      '<strong>' + E(localRetirada) + '</strong>' +
+      (horario ? '<span>' + I('clock', 13) + E(horario) + '</span>' : '') +
+      '</div></div>';
     const body = header('Achados no CI', {
       nav: 'catalogo',
       sub: s ? 'Olá, ' + E(s.nome.split(' ')[0]) + '!' : 'Catálogo público',
       right: s ? '' : '<a class="btn btn-header-ghost btn-sm" href="#/login">Entrar</a>'
     }) +
       '<div class="m-body">' +
+      '<div class="home-head">' +
       '<div class="page-head"><div><h2>Achados no CI</h2><p>' +
       (s ? 'Olá, ' + E(s.nome.split(' ')[0]) + '! Confira o que foi encontrado no centro.' : 'Consulte o que foi encontrado no Centro de Informática.') +
       '</p></div></div>' +
+      locSecretaria +
+      '</div>' +
       '<div class="search-row">' +
       '<label class="search">' + I('search', 20) + '<input type="search" placeholder="Buscar item ou local…" value="' + E(ui.q) + '" data-input="q" aria-label="Buscar itens"></label>' +
       '<button type="button" class="icon-btn filter-btn' + (ui.filtrosAbertos || ativos ? ' on' : '') + '" data-action="toggle-filtros" aria-label="Filtros" aria-expanded="' + ui.filtrosAbertos + '">' + I('filter', 20) +
