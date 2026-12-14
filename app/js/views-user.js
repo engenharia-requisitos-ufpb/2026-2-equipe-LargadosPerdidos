@@ -824,6 +824,14 @@
     return screen(body, { footer: footer });
   };
 
+  let solicitacaoEmAndamento = false;
+
+  async function tratarItemIndisponivel(destino, msg) {
+    try { await LP.store.sync(); } catch (_) { /* mantém último estado conhecido */ }
+    LP.toast(msg || 'Não é possível solicitar a retirada deste item no momento, pois ele não está mais disponível.', 'error');
+    LP.go(destino || '#/catalogo');
+  }
+
   LP.actions.solicitar = function (el) {
     if (!LP.store.state.sessao) {
       LP.afterLogin = '#/item/' + el.dataset.id;
@@ -832,8 +840,16 @@
       return;
     }
     const it = LP.store.item(el.dataset.id);
-    if (!it || (it.status !== 'disponivel' && it.status !== 'abandonado')) return;
+    if (!it || (it.status !== 'disponivel' && it.status !== 'abandonado')) {
+      const destinoInd = (it && it.solicitacao && it.solicitacao.statusOrigem === 'abandonado') ? '#/abandonados' : '#/catalogo';
+      tratarItemIndisponivel(destinoInd);
+      return;
+    }
     const ehReap = it.status === 'abandonado';
+    const destinoVolta = ehReap ? '#/abandonados' : '#/catalogo';
+    const msgIndisponivel = ehReap
+      ? 'Não é possível solicitar o reaproveitamento deste item no momento, pois ele não está mais disponível.'
+      : 'Não é possível solicitar a retirada deste item no momento, pois ele não está mais disponível.';
     LP.confirm({
       title: ehReap ? 'Solicitar reaproveitamento?' : 'Solicitar retirada?',
       body: '<p><b>' + E(it.nome) + '</b> ficará reservado no seu nome' +
@@ -841,22 +857,39 @@
         '<p class="notice-time">' + I('clock', 16) + E(LP.store.state.config.horario) + '</p>',
       ok: 'Solicitar',
       onOk: async function () {
+        if (solicitacaoEmAndamento) return;
+        solicitacaoEmAndamento = true;
         try {
-          if (await LP.store.solicitar(it.id)) {
+          const ok = await LP.store.solicitar(it.id);
+          if (ok) {
             LP.toast(ehReap ? 'Pedido feito! O reaproveitamento está aguardando análise.' : 'Pedido feito! O item agora está como “Solicitado”.');
+            LP.render();
           } else {
-            LP.toast('Este item não está mais disponível para solicitação.', 'info');
+            LP.toast(msgIndisponivel, 'error');
+            LP.go(destinoVolta);
           }
-          LP.render();
         } catch (e) {
-          LP.toast((e && e.message) || 'Não foi possível enviar a solicitação.', 'error');
+          try { await LP.store.sync(); } catch (_) { /* ignora erro secundário de sync */ }
+          const atual = LP.store.item(it.id);
+          if (!atual || (atual.status !== 'disponivel' && atual.status !== 'abandonado')) {
+            LP.toast(msgIndisponivel, 'error');
+            LP.go(destinoVolta);
+          } else {
+            LP.toast((e && e.message) || 'Não foi possível enviar a solicitação.', 'error');
+            LP.render();
+          }
+        } finally {
+          solicitacaoEmAndamento = false;
         }
       }
     });
   };
   LP.actions['cancelar-solicitacao'] = function (el) {
     const it = LP.store.item(el.dataset.id);
-    if (!it || it.status !== 'solicitado') return;
+    if (!it || it.status !== 'solicitado') {
+      tratarItemIndisponivel('#/catalogo', 'Esta solicitação não está mais ativa no momento.');
+      return;
+    }
     LP.confirm({
       title: 'Cancelar solicitação?',
       body: '<p>O item <b>' + E(it.nome) + '</b> voltará a ficar disponível para outras pessoas solicitarem.</p>',
@@ -864,9 +897,14 @@
       danger: true,
       onOk: async function () {
         try {
-          await LP.store.cancelarSolicitacao(it.id);
-          LP.toast('Solicitação cancelada.', 'info');
-          LP.render();
+          const ok = await LP.store.cancelarSolicitacao(it.id);
+          if (ok) {
+            LP.toast('Solicitação cancelada.', 'info');
+            LP.render();
+          } else {
+            LP.toast('Esta solicitação não está mais ativa no momento.', 'info');
+            LP.go('#/catalogo');
+          }
         } catch (e) {
           LP.toast((e && e.message) || 'Não foi possível cancelar a solicitação.', 'error');
         }

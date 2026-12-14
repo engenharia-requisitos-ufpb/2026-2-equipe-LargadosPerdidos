@@ -114,12 +114,23 @@
     return '<div class="kpi ' + tone + '"><span class="kpi-ic">' + I(icon, 20) + '</span><strong>' + n + '</strong><span>' + label + '</span></div>';
   }
 
+  async function redirecionarIndisponivelGestor(destino, msg) {
+    try { await LP.store.sync(); } catch (_) { /* mantém último estado conhecido */ }
+    LP.toast(msg || 'Este item não está mais disponível para esta ação no momento.', 'error');
+    LP.go(destino || '#/secretaria/itens');
+  }
+
   LP.actions.aprovar = async function (el) {
     el.disabled = true;
     try {
-      await LP.store.aprovar(el.dataset.id);
-      LP.toast('Solicitação aprovada. O solicitante já pode buscar o item.');
-      LP.render();
+      const ok = await LP.store.aprovar(el.dataset.id);
+      if (ok) {
+        LP.toast('Solicitação aprovada. O solicitante já pode buscar o item.');
+        LP.render();
+      } else {
+        LP.toast('Não foi possível aprovar: este item não está mais disponível para aprovação no momento.', 'error');
+        LP.go('#/secretaria/solicitacoes');
+      }
     } catch (e) {
       el.disabled = false;
       LP.toast((e && e.message) || 'Não foi possível aprovar.', 'error');
@@ -127,7 +138,10 @@
   };
   LP.actions.recusar = function (el) {
     const it = LP.store.item(el.dataset.id);
-    if (!it || !it.solicitacao) return;
+    if (!it || !it.solicitacao) {
+      redirecionarIndisponivelGestor('#/secretaria/solicitacoes', 'Esta solicitação não está mais ativa no momento.');
+      return;
+    }
     const ehReap = it.solicitacao.tipo === 'reaproveitamento';
     LP.confirm({
       title: 'Recusar solicitação',
@@ -151,10 +165,15 @@
         }
         const motivoFinal = motivo === 'Outro motivo' ? outro : (outro ? motivo + ' — ' + outro : motivo);
         try {
-          await LP.store.recusar(it.id, motivoFinal);
-          LP.toast(ehReap ? 'Solicitação recusada. O item voltou para abandonados.' : 'Solicitação recusada. O item voltou ao catálogo.', 'info');
-          if (location.hash.indexOf('#/secretaria/devolucao') === 0) LP.go('#/secretaria/solicitacoes');
-          else LP.render();
+          const ok = await LP.store.recusar(it.id, motivoFinal);
+          if (ok) {
+            LP.toast(ehReap ? 'Solicitação recusada. O item voltou para abandonados.' : 'Solicitação recusada. O item voltou ao catálogo.', 'info');
+            if (location.hash.indexOf('#/secretaria/devolucao') === 0) LP.go('#/secretaria/solicitacoes');
+            else LP.render();
+          } else {
+            LP.toast('Não foi possível recusar: esta solicitação não está mais ativa no momento.', 'error');
+            LP.go('#/secretaria/solicitacoes');
+          }
         } catch (e) {
           LP.toast((e && e.message) || 'Não foi possível recusar a solicitação.', 'error');
         }
@@ -172,6 +191,11 @@
     const g = guard(); if (g) return g;
     const st = LP.store.state;
     const it = p.id && LP.store.item(p.id);
+    if (p.id && !it) {
+      return layout('itens', 'Item indisponível', '',
+        '<div class="card empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Item indisponível para retirada</h3><p>Não é possível registrar a retirada deste item no momento, pois o cadastro não foi encontrado ou foi removido.</p><a class="btn btn-primary" href="#/secretaria/itens">Voltar ao catálogo de itens</a></div>',
+        '', '#/secretaria/itens');
+    }
     if (!it) {
       const lista = st.itens.filter(function (i) { return i.status === 'solicitado' || i.status === 'disponivel'; });
       return layout('solicitacoes', 'Registrar devolução', 'Escolha o item que está sendo entregue',
@@ -189,6 +213,18 @@
         '<div><dt>Data e hora</dt><dd>' + LP.fmt.dataHora(d.em) + '</dd></div>' +
         '<div><dt>Gestor responsável</dt><dd>' + E(d.gestor) + '</dd></div></dl>' +
         '<a class="btn btn-primary" href="#/secretaria/solicitacoes">Voltar às solicitações</a></div></div>', '', '#/secretaria/solicitacoes');
+    }
+    if (it.status !== 'disponivel' && it.status !== 'solicitado') {
+      const statusNome = (LP.STATUS[it.status] && LP.STATUS[it.status].nome) || it.status;
+      return layout('itens', 'Item indisponível', it.id,
+        '<div class="g-two"><div>' + resumo(it) + '</div><div class="card card-pad empty">' +
+        '<img src="assets/mascote.webp" alt="" width="96" height="96">' +
+        '<h3>Item indisponível para retirada</h3>' +
+        '<p>Não é possível registrar a retirada deste item no momento, pois ele já está com status <b>' + E(statusNome) + '</b>.</p>' +
+        '<div class="form-actions">' +
+        (it.status === 'abandonado' ? '<a class="btn btn-ghost" href="#/secretaria/destinacao/' + it.id + '">Ir para destinação</a>' : '') +
+        '<a class="btn btn-primary" href="#/secretaria/itens">Voltar ao catálogo de itens</a></div></div></div>',
+        '', '#/secretaria/itens');
     }
     const sol = it.solicitacao;
     const ehReap = !!(sol && sol.tipo === 'reaproveitamento');
@@ -246,7 +282,10 @@
     }
     err.hidden = true;
     const it = LP.store.item(form.dataset.id);
-    if (!it) return;
+    if (!it || (it.status !== 'disponivel' && it.status !== 'solicitado')) {
+      redirecionarIndisponivelGestor('#/secretaria/itens', 'Não é possível registrar a retirada deste item no momento, pois ele não está mais disponível.');
+      return;
+    }
     const ehReap = !!(it.solicitacao && it.solicitacao.tipo === 'reaproveitamento');
     LP.confirm({
       title: ehReap ? 'Confirmar entrega de reaproveitamento?' : 'Confirmar devolução?',
@@ -254,11 +293,23 @@
       ok: ehReap ? 'Confirmar entrega' : 'Confirmar devolução',
       onOk: async function () {
         try {
-          await LP.store.devolver(it.id, { nome: nome, matricula: mat, criterio: crit.value, obs: obs });
-          LP.toast(ehReap ? 'Reaproveitamento registrado. O item saiu do catálogo.' : 'Devolução registrada. O item saiu do catálogo.');
-          LP.render();
+          const ok = await LP.store.devolver(it.id, { nome: nome, matricula: mat, criterio: crit.value, obs: obs });
+          if (ok) {
+            LP.toast(ehReap ? 'Reaproveitamento registrado. O item saiu do catálogo.' : 'Devolução registrada. O item saiu do catálogo.');
+            LP.render();
+          } else {
+            LP.toast('Não é possível registrar a retirada deste item no momento, pois ele não está mais disponível.', 'error');
+            LP.go('#/secretaria/itens');
+          }
         } catch (e) {
-          LP.toast((e && e.message) || 'Não foi possível registrar a devolução.', 'error');
+          try { await LP.store.sync(); } catch (_) { /* ignora erro secundário de sync */ }
+          const atual = LP.store.item(it.id);
+          if (!atual || (atual.status !== 'disponivel' && atual.status !== 'solicitado')) {
+            LP.toast('Não é possível registrar a retirada deste item no momento, pois ele não está mais disponível.', 'error');
+            LP.go('#/secretaria/itens');
+          } else {
+            LP.toast((e && e.message) || 'Não foi possível registrar a devolução.', 'error');
+          }
         }
       }
     });
@@ -312,6 +363,9 @@
         '<p class="form-error" data-error hidden></p>' +
         '<div class="form-actions"><button class="btn btn-primary" type="submit">' + I('check', 18) + 'Registrar destinação</button></div>' +
         '</form>';
+    } else if (p.id && sel && sel.status !== 'abandonado') {
+      const statusNomeDest = (LP.STATUS[sel.status] && LP.STATUS[sel.status].nome) || sel.status;
+      form = '<div class="card empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Item indisponível para destinação</h3><p>O item <b>' + E(sel.nome) + '</b> está atualmente com status <b>' + E(statusNomeDest) + '</b>.</p><a class="btn btn-primary" href="#/secretaria/itens">Voltar ao catálogo de itens</a></div>';
     } else {
       form = '<div class="card empty"><img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Tudo em dia</h3><p>Não há itens abandonados esperando destino.</p></div>';
     }
@@ -347,7 +401,10 @@
     }
     err.hidden = true;
     const it = LP.store.item(form.dataset.id);
-    if (!it) return;
+    if (!it || it.status !== 'abandonado') {
+      redirecionarIndisponivelGestor('#/secretaria/itens', 'Este item não está mais disponível para destinação no momento.');
+      return;
+    }
     const destinoNome = LP.DESTINOS[tipo].nome;
     LP.confirm({
       title: tipo === 'descarte' ? 'Confirmar descarte do item?' : 'Confirmar destinação?',
@@ -358,11 +415,16 @@
       danger: tipo === 'descarte',
       onOk: async function () {
         try {
-          await LP.store.destinar(it.id, { tipo: tipo, destinatario: dest, justificativa: just, data: new Date(dataVal + 'T12:00:00').toISOString() });
-          LP.gui.destTipo = null;
-          LP.gui.destSelId = null;
-          LP.toast('Destinação registrada: ' + destinoNome.toLowerCase() + '.');
-          LP.go('#/secretaria/destinacao');
+          const ok = await LP.store.destinar(it.id, { tipo: tipo, destinatario: dest, justificativa: just, data: new Date(dataVal + 'T12:00:00').toISOString() });
+          if (ok) {
+            LP.gui.destTipo = null;
+            LP.gui.destSelId = null;
+            LP.toast('Destinação registrada: ' + destinoNome.toLowerCase() + '.');
+            LP.go('#/secretaria/destinacao');
+          } else {
+            LP.toast('Este item não está mais disponível para destinação no momento.', 'error');
+            LP.go('#/secretaria/itens');
+          }
         } catch (e) {
           LP.toast((e && e.message) || 'Não foi possível registrar a destinação.', 'error');
         }
