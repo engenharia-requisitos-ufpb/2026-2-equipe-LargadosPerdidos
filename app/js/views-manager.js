@@ -2,7 +2,7 @@
    + Itens (painel geral) e Configurações (prazo, horário, critérios). */
 (function (LP) {
   const I = LP.icon, E = LP.esc;
-  LP.gui = LP.gui || { filtroStatus: '', filtroCat: '', filtroPeriodo: '', busca: '', ordem: 'recentes', ordemAberta: false, criterioNovo: '', destTipo: null, destSelId: null };
+  LP.gui = LP.gui || { filtroStatus: '', filtroCat: '', filtroPeriodo: '', movimento: '', de: '', ate: '', busca: '', ordem: 'recentes', ordemAberta: false, criterioNovo: '', destTipo: null, destSelId: null };
   if (!LP.gui.ordem) LP.gui.ordem = 'recentes';
 
   /* No computador: menu lateral. No celular (até 860 px): cabeçalho no topo, abas embaixo
@@ -374,19 +374,19 @@
   LP.views.g_itens = function () {
     const g = guard(); if (g) return g;
     const st = LP.store.state, gui = LP.gui, q = gui.busca.toLowerCase();
-    const limitePeriodo = gui.filtroPeriodo ? Date.now() - Number(gui.filtroPeriodo) * LP.DAY : 0;
-    const contagem = {};
-    st.itens.forEach(function (i) { contagem[i.status] = (contagem[i.status] || 0) + 1; });
-    const filtrados = st.itens
-      .filter(function (i) { return !gui.filtroStatus || i.status === gui.filtroStatus; })
+    const personalizado = gui.filtroPeriodo === 'personalizado';
+    const invalido = personalizado && gui.de && gui.ate && gui.de > gui.ate;
+    const movimentos = LP.movimentacoes(st.itens, gui)
       .filter(function (i) { return !gui.filtroCat || i.categoria === gui.filtroCat; })
-      .filter(function (i) { return !limitePeriodo || new Date(i.entrada).getTime() >= limitePeriodo; })
       .filter(function (i) { return !q || (i.nome + ' ' + i.id + ' ' + i.local + ' ' + LP.categoria(i.categoria).nome).toLowerCase().indexOf(q) >= 0; });
+    const contagem = {};
+    movimentos.forEach(function (i) { contagem[i.status] = (contagem[i.status] || 0) + 1; });
+    const filtrados = movimentos.filter(function (i) { return !gui.filtroStatus || i.status === gui.filtroStatus; });
     const ordemAtual = gui.ordem || 'recentes';
     const ordemAtiva = ordemAtual !== 'recentes';
-    const itens = LP.ordenarItens(filtrados, ordemAtual, { campoData: 'entrada' });
-    const temFiltro = !!(gui.filtroStatus || gui.filtroCat || gui.filtroPeriodo || gui.busca);
-    const filtros = '<div class="seg">' + [['', 'Todos', st.itens.length]].concat(Object.keys(LP.STATUS).map(function (k) { return [k, LP.STATUS[k].nome, contagem[k] || 0]; })).map(function (f) {
+    const itens = LP.ordenarItens(filtrados, ordemAtual, { campoData: 'movimentoEm' });
+    const temFiltro = !!(gui.filtroStatus || gui.filtroCat || gui.filtroPeriodo || gui.movimento || gui.busca);
+    const filtros = '<div class="seg">' + [['', 'Todos', movimentos.length]].concat(Object.keys(LP.STATUS).map(function (k) { return [k, LP.STATUS[k].nome, contagem[k] || 0]; })).map(function (f) {
       return '<button type="button" class="seg-btn' + (gui.filtroStatus === f[0] ? ' on' : '') + '" data-action="g-filtro" data-status="' + f[0] + '">' + f[1] + ' <b>' + f[2] + '</b></button>';
     }).join('') + '</div>';
     const filtrosSec = '<div class="g-filters-bar">' +
@@ -394,10 +394,18 @@
       LP.categorias().map(function (c) {
         return '<option value="' + E(c.id) + '"' + (gui.filtroCat === c.id ? ' selected' : '') + '>' + E(c.nome) + '</option>';
       }).join('') + '</select>' +
+      '<select class="g-filter-select g-movimento" data-input="g-movimento" aria-label="Tipo de movimentação">' +
+      [['', 'Todas as movimentações'], ['entrada', 'Entradas'], ['saida', 'Saídas']].map(function (m) {
+        return '<option value="' + m[0] + '"' + (gui.movimento === m[0] ? ' selected' : '') + '>' + m[1] + '</option>';
+      }).join('') + '</select>' +
       '<select class="g-filter-select" data-input="g-periodo" aria-label="Filtrar por período">' +
-      [['', 'Período: todos'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias'], ['180', 'Últimos 180 dias']].map(function (p) {
+      [['', 'Período: todos'], ['7', 'Últimos 7 dias'], ['30', 'Últimos 30 dias'], ['90', 'Últimos 90 dias'], ['180', 'Últimos 180 dias'], ['personalizado', 'Período personalizado']].map(function (p) {
         return '<option value="' + p[0] + '"' + (gui.filtroPeriodo === p[0] ? ' selected' : '') + '>' + p[1] + '</option>';
       }).join('') + '</select>' +
+      (personalizado ? '<div class="g-datas">' +
+        '<label>De <input class="g-filter-select" type="date" data-input="g-de" value="' + E(gui.de) + '"></label>' +
+        '<label>Até <input class="g-filter-select" type="date" data-input="g-ate" value="' + E(gui.ate) + '"></label>' +
+        (invalido ? '<span role="alert">A data inicial deve ser anterior ou igual à final.</span>' : '') + '</div>' : '') +
       LP.renderSortControl({ scope: 'gestor', value: ordemAtual, open: gui.ordemAberta, compact: true, id: 'sort-gestor' }) +
       '<label class="search search-sm">' + I('search', 18) + '<input type="search" placeholder="Buscar item ou código" value="' + E(gui.busca) + '" data-input="g-busca"></label>' +
       (temFiltro
@@ -405,7 +413,7 @@
         : (ordemAtiva ? '<button type="button" class="link-btn" data-action="g-resetar-ordem">Ordem padrão</button>' : '')) +
       '</div>';
     const table = '<div class="card card-overflow"><div class="card-head">' + filtros + filtrosSec + '</div>' +
-      '<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Item</th><th>Status</th><th>Local</th><th>Entrada</th><th>Data limite</th><th></th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Item</th><th>Status</th><th>Local</th><th>Entrada</th><th>Saída</th><th>Data limite</th><th></th></tr></thead><tbody>' +
       itens.map(function (i) {
         const dias = LP.diasRestantes(i);
         const limite = i.status === 'disponivel' || i.status === 'solicitado'
@@ -417,19 +425,22 @@
         if (i.status === 'devolvido' || i.status === 'destinado') acoes.push('<a class="btn btn-ghost btn-sm" href="#/secretaria/item/' + i.id + '">' + I('history', 15) + 'Histórico</a>');
         acoes.push('<a class="icon-btn icon-btn-box" href="#/secretaria/editar/' + i.id + '" title="Editar ' + E(i.id) + '" aria-label="Editar ' + E(i.nome) + '">' + I('edit', 16) + '</a>');
         acoes.push('<button type="button" class="icon-btn icon-btn-box btn-danger-ghost" data-action="remover-item" data-id="' + i.id + '" title="Remover ' + E(i.id) + '" aria-label="Remover ' + E(i.nome) + '">' + I('trash', 16) + '</button>');
-        return '<tr><td class="td-full"><a class="cell-link" href="#/secretaria/item/' + i.id + '">' + itemCell(i) + '</a></td><td data-label="Status">' + LP.statusChip(i.status) + '</td><td data-label="Local" class="td-wrap">' + E(i.local) + '</td><td data-label="Entrada">' + LP.fmt.data(i.entrada) + '</td><td data-label="Data limite">' + limite + '</td><td class="ta-r td-full"><div class="row-actions">' + acoes.join('') + '</div></td></tr>';
+        return '<tr><td class="td-full"><a class="cell-link" href="#/secretaria/item/' + i.id + '">' + itemCell(i) + '</a></td><td data-label="Status">' + LP.statusChip(i.status) + '</td><td data-label="Local" class="td-wrap">' + E(i.local) + '</td><td data-label="Entrada">' + LP.fmt.data(i.entrada) + '</td><td data-label="Saída">' + (Number.isFinite(Date.parse(i.saida)) ? LP.fmt.data(i.saida) : '—') + '</td><td data-label="Data limite">' + limite + '</td><td class="ta-r td-full"><div class="row-actions">' + acoes.join('') + '</div></td></tr>';
       }).join('') +
-      (itens.length ? '' : '<tr><td colspan="6" class="muted ta-c td-full">Nenhum item com esses filtros.</td></tr>') +
+      (itens.length ? '' : '<tr><td colspan="7" class="muted ta-c td-full">Nenhum item com esses filtros.</td></tr>') +
       '</tbody></table></div></div>';
     return layout('itens', 'Itens', 'Tudo que passou pela secretaria, do cadastro à saída', table,
       '<a class="btn btn-primary" href="#/cadastrar">' + I('plus', 18) + 'Cadastrar item</a>');
   };
   LP.actions['g-filtro'] = function (el) { LP.gui.filtroStatus = el.dataset.status; LP.render(); };
   LP.inputs['g-cat'] = function (el) { LP.gui.filtroCat = el.value; LP.render(); };
+  LP.inputs['g-movimento'] = function (el) { LP.gui.movimento = el.value; LP.render(); };
+  LP.inputs['g-de'] = function (el) { LP.gui.de = el.value; LP.render(); };
+  LP.inputs['g-ate'] = function (el) { LP.gui.ate = el.value; LP.render(); };
   LP.inputs['g-periodo'] = function (el) { LP.gui.filtroPeriodo = el.value; LP.render(); };
   LP.inputs['g-busca'] = function (el) { LP.gui.busca = el.value; LP.render({ keepFocus: '[data-input="g-busca"]' }); };
   LP.actions['g-resetar-ordem'] = function () { LP.gui.ordem = 'recentes'; LP.gui.ordemAberta = false; LP.render(); };
-  LP.actions['g-limpar-filtros'] = function () { Object.assign(LP.gui, { filtroStatus: '', filtroCat: '', filtroPeriodo: '', busca: '', ordem: 'recentes', ordemAberta: false }); LP.render(); };
+  LP.actions['g-limpar-filtros'] = function () { Object.assign(LP.gui, { filtroStatus: '', filtroCat: '', filtroPeriodo: '', movimento: '', de: '', ate: '', busca: '', ordem: 'recentes', ordemAberta: false }); LP.render(); };
 
   /* ---------- Detalhe e histórico do item para o gestor (RF21) ---------- */
   LP.views.g_item = function (p) {
