@@ -23,16 +23,16 @@ Esse foi um projeto desenvolvido por discentes do *[Centro de Informática](http
 </p>
 ### :crocodile: Autores:
 
-- :mag: *[Eduardo Asfuri Carvalho](https://github.com/Asfuri)*
-- :mag: *[Igor da Costa Gouveia](https://github.com/IgorCGouveia)*
-- :mag: *[Lucas Henrique Vieira da Silva](https://github.com/hvslucas)*
-- :mag: *[Miracle Temitope Hazzan](https://github.com/bloomingmiracle)*
-- :mag: *[Pedro Henrique Araujo de Carvalho](https://github.com/pedroarawj)*
-- :mag: *[Yves Ribeiro de Sena](https://github.com/yvesena)*
+- <a href="https://github.com/Asfuri"><img src="https://github.com/Asfuri.png?size=64" width="36" height="36" align="absmiddle" alt="Asfuri"></a> &nbsp;*[Eduardo Asfuri Carvalho](https://github.com/Asfuri "Asfuri")*
+- <a href="https://github.com/IgorCGouveia"><img src="https://github.com/IgorCGouveia.png?size=64" width="36" height="36" align="absmiddle" alt="IgorCGouveia"></a> &nbsp;*[Igor da Costa Gouveia](https://github.com/IgorCGouveia "IgorCGouveia")*
+- <a href="https://github.com/hvslucas"><img src="https://github.com/hvslucas.png?size=64" width="36" height="36" align="absmiddle" alt="hvslucas"></a> &nbsp;*[Lucas Henrique Vieira da Silva](https://github.com/hvslucas "hvslucas")*
+- <a href="https://github.com/bloomingmiracle"><img src="https://github.com/bloomingmiracle.png?size=64" width="36" height="36" align="absmiddle" alt="bloomingmiracle"></a> &nbsp;*[Miracle Temitope Hazzan](https://github.com/bloomingmiracle "bloomingmiracle")*
+- <a href="https://github.com/pedroarawj"><img src="https://github.com/pedroarawj.png?size=64" width="36" height="36" align="absmiddle" alt="pedroarawj"></a> &nbsp;*[Pedro Henrique Araujo de Carvalho](https://github.com/pedroarawj "pedroarawj")*
+- <a href="https://github.com/yvesena"><img src="https://github.com/yvesena.png?size=64" width="36" height="36" align="absmiddle" alt="yvesena"></a> &nbsp;*[Yves Ribeiro de Sena](https://github.com/yvesena "yvesena")*
 
 ### :crocodile: Docente:
 
-- :mortar_board: *[Danielle Rousy Dias Ricarte](https://github.com/drousy-prof)*
+- <a href="https://github.com/drousy-prof"><img src="https://github.com/drousy-prof.png?size=64" width="36" height="36" align="absmiddle" alt="drousy-prof"></a> &nbsp;*[Danielle Rousy Dias Ricarte](https://github.com/drousy-prof "drousy-prof")*
 
 <p align="center">
   <a href="#readme-top">
