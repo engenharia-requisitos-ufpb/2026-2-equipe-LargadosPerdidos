@@ -1,13 +1,23 @@
 # Responsabilidades e integração
 
-| Artefato / atividade | Responsável pela integração | Colaboradores | Revisor diferente | Evidência (issue/PR/ata) |
+Matriz de papéis, integração de artefatos e revisão cruzada da equipe (consolidada a partir de [EQUIPE.md](../EQUIPE.md), [slides Marco I.pdf](../docs/Marco%20I/slides%20Marco%20I.pdf) e histórico de PRs do repositório).
+
+| Artefato / atividade | Responsável pela integração | Colaboradores | Revisor diferente | Evidência (issue / PR / doc) |
 |---|---|---|---|---|
-| Visão | [nome] | [nomes] | [nome] | [link] |
-| Elicitação | [nome] | [nomes] | [nome] | [link] |
-| Requisitos | [nome] | [nomes] | [nome] | [link] |
-| Casos de uso | [nome] | [nomes] | [nome] | [link] |
-| Validação | [nome] | [nomes] | [nome] | [link] |
+| **Visão e Design Thinking (Marco I)** | Toda a equipe (gestão de cronograma/Trello por Lucas Henrique) | Eduardo Asfuri, Igor Gouveia, Lucas Henrique, Miracle Temitope, Pedro Henrique, Yves Sena | Revisão docente (Marco I) + revisão cruzada interna | [Design Thinking.pdf](../docs/Marco%20I/Design%20Thinking.pdf), [slides Marco I.pdf](../docs/Marco%20I/slides%20Marco%20I.pdf), [PR #6](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/6) |
+| **Elicitação e Contato com Stakeholders** | Miracle Temitope e Pedro Henrique (*Business Analysts*) | Lucas Henrique (entrevista), Eduardo Asfuri e Igor Gouveia (leitura documental) | Toda a equipe | [TecnicasAUtilizar.pdf](../docs/Marco%20I/TecnicasAUtilizar.pdf), [Correcao do Marco I.pdf](../docs/Marco%20I/Correcao%20do%20Marco%20I.pdf), [Entrevista.pdf](../docs/Marco%20II/Entrevista.pdf) |
+| **Especificação de Requisitos e SRS (`docs/`)** | Eduardo Asfuri e Lucas Henrique | Toda a equipe (inspeção Q1–Q7 do Marco II e consolidação Markdown) | Integrante distinto na PR do SRS | [doc Marco II.pdf](../docs/Marco%20II/doc%20Marco%20II.pdf), [PR #6](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/6), branch `chore/preencher-srs` |
+| **Casos de Uso** | Equipe integrada | Eduardo Asfuri, Igor Gouveia, Lucas Henrique, Miracle Temitope, Pedro Henrique, Yves Sena | Revisão cruzada interna | [Descrição dos casos de uso.pdf](../docs/Marco%20Final/Descri%C3%A7%C3%A3o%20dos%20casos%20de%20uso.pdf), [`docs/casos-de-uso/`](../docs/casos-de-uso/) |
+| **Arquitetura, Prototipação e Frontend (`app/`)** | Igor Gouveia (protótipo base), Eduardo Asfuri (redesign, múltiplas fotos, comentários), Lucas Henrique (ordenação, abandonados) e Yves Sena (histórico E/S) | Toda a equipe | `@hvslucas` (PRs `#2`, `#19`, `#20`), `@Asfuri` (PR `#21`) | [PR #2](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/2), [PR #19](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/19), [PR #20](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/20), [PR #21](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/21), [PR #26](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/26), [PR #27](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/27) |
+| **Backend, Banco de Dados (Supabase/RLS) e Deploy (Vercel)** | Eduardo Asfuri | Lucas Henrique (revisão e testes) | `@hvslucas` | [PR #8](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/8), [PR #17](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/17), [PR #18](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/18) |
+| **Validação (SUS e E2E)** | Lucas Henrique (organização da análise e issues de triagem) e Eduardo Asfuri (testes E2E no Supabase) | Toda a equipe (divulgação e coleta dos 25 respondentes) | `@Asfuri` (PR `#4`) | [Análise do forms.pdf](../docs/Marco%20Final/An%C3%A1lise%20do%20forms.pdf), [PR #4](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/4), [Issue #16](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/issues/16) |
+| **Gestão de Processo, Guia de Dev e Documentação** | Lucas Henrique (*Requirement Manager*) | Eduardo Asfuri (README e SRS) | `@Asfuri` (PRs `#4`, `#6`, `#25`) | [Guia Simplificado de Desenvolvimento.pdf](../docs/Guia%20Simplificado%20de%20Desenvolvimento.pdf), [PR #4](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/4), [PR #6](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/6), [PR #25](https://github.com/engenharia-requisitos-ufpb/2026-2-equipe-LargadosPerdidos/pull/25) |
+| **Comunicação Visual e Divulgação (Redes Sociais)** | Yves Sena (Identidade Visual & Instagram `@largados.eperdidos`) e Eduardo Asfuri (LinkedIn `Largados & Perdidos`) | Toda a equipe | Revisão da equipe antes de publicação | [slides Marco I.pdf](../docs/Marco%20I/slides%20Marco%20I.pdf) (slides 2 e 19) |
 
-**Contribuições não textuais:** [entrevistas, facilitação, análise, testes, negociação e outras, com evidência].
+**Contribuições não textuais registradas:**
+- **Entrevista presencial e contato institucional:** condução da entrevista de ~15 min com a servidora da Secretaria do CI (`ENT-001`) e contato por e-mail com a Direção do CI (`CON-001`).
+- **Coleta de evidências empíricas e benchmarking:** levantamento de 12 e-mails institucionais de AeP, 3 evidências anonimizadas do grupo estudantil e 4 referências oficiais de UFG/UnB (`DOC-001`).
+- **Identidade visual e marketing:** criação do mascote jacaré detetive, posts e divulgação no Instagram e LinkedIn (incluindo engajamento para a coleta dos 25 respondentes do formulário SUS `VAL-001`).
+- **Facilitação, gestão de board e testes:** gestão do quadro Trello e issues do GitHub (`To Do → Doing → Review → Done`), revisões cruzadas de código e execução de baterias E2E contra o Supabase real.
 
-> Responsável pela integração não significa autor exclusivo. Revisar a matriz em cada marco.
+> Responsável pela integração não significa autor exclusivo; todos os marcos foram construídos colaborativamente pela equipe.

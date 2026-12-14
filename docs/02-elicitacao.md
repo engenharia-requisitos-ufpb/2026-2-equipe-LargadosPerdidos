@@ -1,17 +1,59 @@
 # 2. Elicitação e análise de necessidades
 
 ## Plano
-| ID | Técnica | Objetivo | Interessados | Data prevista | Responsáveis |
+
+O plano de elicitação foi elaborado no Marco I ([TecnicasAUtilizar.pdf](Marco%20I/TecnicasAUtilizar.pdf)) e detalhado com responsáveis, instrumentos e resultados esperados na revisão ([Correcao do Marco I.pdf](Marco%20I/Correcao%20do%20Marco%20I.pdf)).
+
+| ID | Técnica | Etapa / Objetivo | Interessados | Situação no plano | Responsáveis |
 |---|---|---|---|---|---|
-| ENT-001 | Entrevista | [objetivo] | [perfil] | [data] | [nomes] |
+| **DT-001** | Design Thinking (Matriz CSD, Personas, Mapas de Empatia, Vision Box) | Etapa 1 — Alinhar entendimento do problema, suposições, dúvidas e proposta de valor | Equipe (simulando Comunidade e Secretaria) | **Executada** | Toda a equipe |
+| **CON-001** | Contato institucional por e-mail | Etapa 1 — Verificar normativas oficiais e agendar contato com a Secretaria | Direção do CI e Secretaria do CI | **Executada** *(Direção respondeu; Secretaria não respondeu por e-mail)* | Miracle, Pedro e equipe |
+| **DOC-001** | Leitura de Documentos e Benchmarking | Etapa 1 — Levantar normativas da UFPB/CI, histórico de e-mails de AeP e referências em outras IFES | Regulamentos UFPB/CI, UFG, UnB, e-mails e WhatsApp CI | **Executada** *(parcial para normas internas, pois não existem no CI; complementada com 4 fontes de UFG/UnB)* | Eduardo, Igor e Pedro |
+| **ENT-001** | Entrevista semiestruturada | Etapa 1 — Mapear o processo real (AS-IS), dores, prazos e regras da secretaria | Servidora da Secretaria do CI | **Executada** (~15 min) | Lucas, Miracle e Pedro |
+| **QST-001** | Questionário diagnóstico inicial (Google Forms) | Etapa 1 — Medir taxa de perda de itens e leitura de e-mails na comunidade | Estudantes do CI/UFPB | **Substituída / adaptada** → diagnóstico absorvido por `DOC-001` e questionário estruturado aplicado na validação do protótipo (`VAL-001`, N = 25) | Toda a equipe |
+| **PRT-001** | Análise de Protocolo (*think-aloud*) | Etapa 1 — Acompanhar em tempo real o atendimento presencial na secretaria | Funcionários da Secretaria do CI | **Não executada** *(substituída por `ENT-001` devido à disponibilidade reduzida da secretaria e cancelamentos de aula)* | Toda a equipe |
+| **BRS-001** | Brainstorming | Etapa 2 — Levantar ideias de funcionalidades e recortar o escopo do MVP | Equipe de desenvolvimento | **Executada** *(em reuniões internas de definição do MVP e lista preliminar de 34 requisitos)* | Toda a equipe |
+| **WKS-001** | Workshop de Requisitos | Etapa 2 — Validar consenso sobre escopo e prioridades junto à administração | Secretaria/Administração do CI e equipe | **Não executada formalmente** *(substituída pela entrevista `ENT-001` seguida de inspeção `INS-001`)* | Toda a equipe |
+| **INS-001** | Inspeção de Requisitos com Checklist (Q1–Q7) | Etapa 2 — Revisar validade, clareza, completude, consistência, realismo, verificabilidade e rastreabilidade | Equipe de desenvolvimento (com apoio de revisão assistida) | **Executada** (34 preliminares → 33 validados no MVP) | Toda a equipe |
+| **UC-MOD-001** | Modelagem de Casos de Uso | Etapa 2 — Especificar fluxos principais, alternativos e exceções de usuário e gestor | Analistas/equipe | **Executada** (`UC-001` a `UC-005`) | Toda a equipe |
+| **PRO-001** | Prototipagem (baixa e alta fidelidade + MVP web) | Etapa 3 — Validar fluxos de interface antes e durante o desenvolvimento | Equipe, Comunidade e Secretaria | **Executada** (8 telas no Marco II + aplicação web completa em produção) | Igor e toda a equipe |
+| **VAL-001** | Validação com Usuários (Formulário SUS + Q11–Q17) | Etapa 3 — Avaliar usabilidade, clareza funcional e sugestões de melhoria | Comunidade acadêmica do CI (N = 25) | **Executada** | Toda a equipe |
+
+### Técnicas avaliadas e descartadas no planejamento
+- **Card Sorting:** descartada por se tratar de domínio simples com categorias de objetos amplamente conhecidas (eletrônicos, documentos, roupas, garrafas, material escolar, outros), sem arquitetura de informação complexa.
+- **JAD (Joint Application Design):** descartada por exigir grande mobilização formal de múltiplos setores; para o escopo do projeto, entrevista direta e validação iterativa foram mais adequadas.
 
 ## Evidências executadas
-| ID | Técnica realizada | Data | Evidência anonimizada | Descobertas | Requisitos/decisões originados |
+
+| ID | Técnica realizada | Período / Marco | Evidência anonimizada | Descobertas principais | Requisitos / decisões originados |
 |---|---|---|---|---|---|
-| ENT-001 | [técnica] | [data] | [link local seguro] | [síntese] | RF-001, DEC-001 |
+| **DT-001** | Design Thinking (Matriz CSD, Personas, Mapas de Empatia e Vision Box) | Marco I (revisado na Correção) | [Design Thinking.pdf](Marco%20I/Design%20Thinking.pdf), [slides Marco I.pdf](Marco%20I/slides%20Marco%20I.pdf), [Correcao do Marco I.pdf](Marco%20I/Correcao%20do%20Marco%20I.pdf) | Mapeamento de 11 certezas, 8 suposições e 10 dúvidas; identificação das dores de *Gives* (não lê e-mails, não sabe onde buscar) e *Maria* (acúmulo físico, aversão a sistemas complexos, falta de verificação de dono); definição dos 7 pilares da Vision Box. | `RF-001`..`RF-010`, `RF-014`, `RF-016`, `RF-019`..`RF-021`, `RNF-001`, `RNF-002`, `RNF-009`, `RNF-012`, `DEC-001` |
+| **CON-001** | Contato institucional por e-mail | Correção do Marco I | [Correcao do Marco I.pdf](Marco%20I/Correcao%20do%20Marco%20I.pdf) (p. 1) | Direção do CI respondeu apoiando o projeto e confirmou que **não existem normativas internas** de achados e perdidos no CI e que o serviço fica sob gestão da secretaria. A secretaria não respondeu ao e-mail inicial. | `RF-016`, `RNF-011`, `RN-004`, `DEC-003` |
+| **DOC-001** | Levantamento documental e benchmarking (e-mails, WhatsApp e IFES) | Correção do Marco I | [Correcao do Marco I.pdf](Marco%20I/Correcao%20do%20Marco%20I.pdf) (pp. 1–2) | Coleta de 12 e-mails de AeP entre 5 e 23 de outubro; 3 relatos reais no grupo `StackOverflow CI¹` (inclusive caso de objeto levado por engano); pesquisa de 4 referências externas na **UFG** e **UnB** confirmando escassez normativa em universidades federais e alto acúmulo de não resgatados. | `RF-007`, `RF-014`, `RF-015`, `RN-003`, `DEC-002` |
+| **ENT-001** | Entrevista semiestruturada com servidora da Secretaria do CI (~15 min) | Marco II | [Entrevista.pdf](Marco%20II/Entrevista.pdf), [slides Marco II.pdf](Marco%20II/slides%20Marco%20II.pdf) (slide 8) | Registro atual é só foto no e-mail (raramente informa local); sem controle de entrada/saída nem de procura; envio de e-mails é visto como baixo esforço, mas **gestão e armazenamento físico** são a maior dor; alimentos/líquidos têm conteúdo descartado antes de guardar; prazo informal de até **2 períodos letivos**; itens úteis vão para doação ao **Centro Espírita**; não há verificação de propriedade nem política formal de sigilo. | `RF-003`..`RF-006`, `RF-010`..`RF-021`, `RN-001`, `RN-004`, `RN-005`, `DEC-001`, `DEC-003` |
+| **INS-001** | Inspeção de requisitos com checklist (Q1–Q7) | Marco II | [doc Marco II.pdf](Marco%20II/doc%20Marco%20II.pdf) (Seção 3) | Revisão sistemática de 34 requisitos preliminares (23 RF + 11 RNF): removidos chamados e notificações do MVP, corrigidas autorreferências de rastreabilidade (`RNF-003`, `RNF-010`), ajustadas prioridades e adicionados `RF-018` (consulta a abandonados) e `RNF-006` (rotina diária de prazos), consolidando **33 requisitos (21 RF + 12 RNF)**. | `RF-001`..`RF-021`, `RNF-001`..`RNF-012`, `DEC-001` |
+| **PRO-001** | Prototipagem de baixa/alta fidelidade e protótipo funcional web | Marco II / Marco Final | [doc Marco II.pdf](Marco%20II/doc%20Marco%20II.pdf) (Seção 4), [app/](../app/) | Criação de 8 telas principais (5 mobile para usuário, 3 desktop para gestor) evoluídas para protótipo web funcional usado na validação com a comunidade. | `UI-001`..`UI-011`, `DEC-004`, `DEC-007` |
+| **UC-MOD-001** | Especificação textual de Casos de Uso | Marco Final | [Descrição dos casos de uso.pdf](Marco%20Final/Descri%C3%A7%C3%A3o%20dos%20casos%20de%20uso.pdf) | Formalização dos fluxos principais, alternativos e exceções de `UC-001` a `UC-005`. | `UC-001`..`UC-005`, Issue `#12` (exceção E1 de `UC-003`) |
+| **VAL-001** | Questionário de validação do frontend (SUS + Q11–Q17, N = 25) | Marco Final | [Análise do forms.pdf](Marco%20Final/An%C3%A1lise%20do%20forms.pdf) | Score SUS médio **90,60**; 100% localizaram busca e cadastro; 92% adotariam no CI. Feedbacks abertos (Q16–Q17) originaram 5 evoluções acatadas para o MVP (múltiplas fotos, comentários, ordenação, localização da secretaria e flexibilização temporária do e-mail institucional). | `DEC-005`, `DEC-006`, Issues `#7`, `#9`, `#10`, `#11`, `#13`, `#14`, `#15` |
 
 ## Necessidades, conflitos e dúvidas
-- [Necessidade + fonte + impacto]
-- [Divergência entre interessados + encaminhamento]
 
-**Atenção:** diferenciar técnicas planejadas de técnicas efetivamente executadas. Não anexar entrevistas com dados pessoais sem consentimento e controle de acesso.
+### Principais necessidades consolidadas
+- **Consulta rápida sem depender de e-mails** (`DT-001`, `DOC-001`, `VAL-001` — impacto alto): originou o Catálogo de Itens Achados público e responsivo (`RF-007`..`RF-009`, `RNF-002`, `RNF-003`).
+- **Controle de entradas, saídas e permanência física** (`ENT-001` — impacto alto): originou código único (`RF-004`), controle de prazo configurável (`RF-016`, `RF-017`, `RNF-006`), catálogo de abandonados (`RF-018`..`RF-020`) e histórico gerencial (`RF-021`).
+- **Rastreabilidade de devoluções com baixo atrito** (`DOC-001`, `ENT-001` — impacto alto): originou solicitação autenticada (`RF-010`..`RF-013`) e registro de entrega com critérios de conferência editáveis (`RF-014`, `RF-015`, `RN-003`).
+- **Melhor identificação visual e comunicação sobre o objeto** (`VAL-001` Q12/Q16 — impacto médio): originou suporte a até 5 fotos por item, seção de comentários, filtros de ordenação e exibição da localização da secretaria (`DEC-006`).
+
+### Divergências entre interessados e encaminhamentos
+1. **Esforço de envio de e-mails vs. gestão física do armário (`ENT-001` vs. hipótese inicial de `DT-001`):** a equipe supunha que enviar e-mails era o principal fardo da secretaria, mas a entrevista revelou que as servidoras consideram esse envio simples e sentem mais dificuldade no **controle e armazenamento físico** dos itens. *Encaminhamento:* reforçou-se no MVP o controle de status, o prazo de guarda configurável, o catálogo de abandonados/reaproveitamento e o histórico de entradas e saídas (`RF-016`..`RF-021`).
+2. **Sigilo de dados pessoais (`ENT-001` vs. requisito legal LGPD):** na entrevista, a secretaria indicou não tratar atualmente informações como sigilosas. *Encaminhamento:* por exigência legal (**LGPD — Lei nº 13.709/2018**) e pela Matriz CSD (`DT-001`), o sistema manteve ocultação de fotos de itens sensíveis, remoção de EXIF/GPS e restrição de dados pessoais ao perfil gestor via RLS (`RNF-009`, `RNF-012`, `RN-006`, `RN-007`).
+3. **E-mail institucional obrigatório vs. facilidade de teste no MVP (`RF-001` vs. `VAL-001` Q17):** a especificação inicial exigia conta institucional da UFPB / e-mail `@ufpb.br`, mas um participante relatou barreira no cadastro. *Encaminhamento:* flexibilizou-se temporariamente o cadastro no MVP para aceitar qualquer e-mail válido (`DEC-005`, PR `#8`), mantendo a integração com o SIGAA/STI como meta futura de adoção oficial.
+4. **Seção de comentários (`VAL-001` Q16):** houve divergência interna inicial sobre risco de ruído ou moderação nos comentários. *Encaminhamento:* aprovada para implementação com limite de 500 caracteres, publicação apenas para usuários autenticados, escape XSS e exclusão pelo autor ou gestor (`RN-012`, PRs `#18` e `#19`).
+
+### Dúvidas e pontos condicionais ainda em aberto
+- **Prazo padrão oficial de abandono (`RF-016`, `RNF-011`):** segue sem normativa da Direção do CI; o sistema adota **90 dias** como valor provisório configurável pelo gestor sem alterar código.
+- **Prazo oficial de retenção/anonimização de dados pessoais (`RNF-012`):** depende de definição formal com a Direção do CI antes de eventual adoção institucional definitiva.
+- **Integração com conta institucional da STI/UFPB (`RF-001`):** depende de viabilidade técnica e autorização da STI em caso de implantação oficial.
+- **Confirmação final dos critérios de conferência (`RF-014`) e metas numéricas (`RNF-004`, `RNF-005`, `RNF-007`):** a lista de critérios já é editável na tela de configurações; as metas numéricas continuam sendo verificadas nos testes em produção (`VAL-002` / Issue `#16`).
+
+**Atenção:** todas as evidências de entrevistas, e-mails, prints de WhatsApp e formulários foram anonimizadas (nomes de servidores, números de telefone, contatos e documentos pessoais foram omitidos).
