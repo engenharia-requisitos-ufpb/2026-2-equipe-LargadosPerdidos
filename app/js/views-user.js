@@ -15,6 +15,21 @@
     return '<span class="chip ' + s.cls + '">' + s.nome + '</span>';
   };
 
+  LP.statusChipUsuario = function (item, sessao) {
+    const s = sessao !== undefined ? sessao : (LP.store && LP.store.state && LP.store.state.sessao);
+    if (
+      item &&
+      item.status === 'solicitado' &&
+      item.solicitacao &&
+      item.solicitacao.estado === 'aprovada' &&
+      s && s.matricula &&
+      item.solicitacao.matricula === s.matricula
+    ) {
+      return '<span class="chip st-ok">Aprovada</span>';
+    }
+    return LP.statusChip(item.status);
+  };
+
   LP.thumb = function (item, size, opts) {
     const c = LP.categoria(item.categoria);
     const cls = 'thumb thumb-' + (size || 'md');
@@ -255,7 +270,7 @@
     const rel = LP.fmt.relativo(it.achadoEm);
     return '<a class="item-card" href="#/item/' + it.id + '">' + LP.thumb(it, 'md') +
       '<div class="item-card-body">' +
-      '<div class="item-card-top"><div class="item-card-kicker">' + (LP.ui.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChip(it.status) + '</div>' +
+      '<div class="item-card-top"><div class="item-card-kicker">' + (LP.ui.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChipUsuario(it) + '</div>' +
       '<h3>' + E(it.nome) + '</h3>' +
       '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>' +
       '<p class="meta' + (rel === 'hoje' ? ' meta-today' : '') + '">' + I('calendar', 14) + 'Achado ' + rel + '</p>' +
@@ -770,7 +785,7 @@
     if (!it) return screen(header('Item não encontrado', { back: '#/catalogo' }) + '<div class="m-body"><div class="empty"><p>Esse código não existe.</p></div></div>');
     const c = LP.categoria(it.categoria);
     const st = LP.store.state, s = st.sessao;
-    const minha = it.solicitacao && s && it.solicitacao.matricula === s.matricula;
+    const minha = it.solicitacao && s && s.matricula && it.solicitacao.matricula === s.matricula;
     const dias = LP.diasRestantes(it);
     const ehAband = it.status === 'abandonado' || !!(it.solicitacao && it.solicitacao.statusOrigem === 'abandonado');
     const ehReap = ehAband || !!(it.solicitacao && it.solicitacao.tipo === 'reaproveitamento');
@@ -817,7 +832,7 @@
       '<div class="detail-layout">' +
       '<div class="detail-media">' + LP.galeria(it) + '</div>' +
       '<div class="detail-info">' +
-      '<div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChip(it.status) + '</div>' +
+      '<div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChipUsuario(it, s) + '</div>' +
       aviso +
       '<p class="detail-desc">' + E(it.descricao) + '</p>' +
       '<dl class="facts">' +
@@ -1126,12 +1141,13 @@
   function abandonadoCard(it) {
     const s = LP.store.state.sessao;
     const c = LP.categoria(it.categoria);
-    const minha = it.status === 'solicitado' && it.solicitacao && s && it.solicitacao.matricula === s.matricula;
+    const minha = it.status === 'solicitado' && it.solicitacao && s && s.matricula && it.solicitacao.matricula === s.matricula;
+    const minhaAprovada = minha && it.solicitacao.estado === 'aprovada';
     return '<a class="item-card" href="#/item/' + it.id + '">' + LP.thumb(it, 'md') +
-      '<div class="item-card-body"><div class="item-card-top"><div class="item-card-kicker">' + (LP.uiAband.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChip(it.status) + '</div>' +
+      '<div class="item-card-body"><div class="item-card-top"><div class="item-card-kicker">' + (LP.uiAband.mostrarCodigo ? '<span class="item-code">' + E(it.id) + '</span>' : '') + '<span class="cat-label" style="--ink-tile:' + c.tinta + '">' + E(c.nome) + '</span></div>' + LP.statusChipUsuario(it, s) + '</div>' +
       '<h3>' + E(it.nome) + '</h3>' +
       '<p class="meta meta-expired">' + I('alert', 14) + 'Venceu em ' + LP.fmt.data(LP.dataAbandono(it)) + '</p>' +
-      (minha ? '<p class="meta meta-ok">' + I('check', 14) + 'Você solicitou o reaproveitamento</p>' : '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>') +
+      (minha ? '<p class="meta meta-ok">' + I('check', 14) + (minhaAprovada ? 'Reaproveitamento aprovado' : 'Você solicitou o reaproveitamento') + '</p>' : '<p class="meta">' + I('pin', 14) + E(it.local) + '</p>') +
       '</div></a>';
   }
 
@@ -1240,8 +1256,8 @@
       return new Date(b.recusa.recusadaEm || b.recusa.em) - new Date(a.recusa.recusadaEm || a.recusa.em);
     });
     const cadastrados = st.itens.filter(function (i) { return i.cadastradoPor && i.cadastradoPor.matricula === s.matricula; });
-    function linha(i, extra) {
-      return '<a class="row-link" href="#/item/' + i.id + '">' + LP.thumb(i, 'sm') + '<div><strong>' + E(i.nome) + '</strong><span>' + extra + '</span></div>' + LP.statusChip(i.status) + '</a>';
+    function linha(i, extra, chip) {
+      return '<a class="row-link" href="#/item/' + i.id + '">' + LP.thumb(i, 'sm') + '<div><strong>' + E(i.nome) + '</strong><span>' + extra + '</span></div>' + (chip || LP.statusChip(i.status)) + '</a>';
     }
     const body = header('Perfil', { nav: 'perfil' }) +
       '<div class="m-body">' +
@@ -1252,10 +1268,10 @@
       (minhas.length ? '<div class="rows">' + minhas.map(function (i) {
         const txt = i.status === 'destinado' && i.devolucao ? 'Reaproveitado em ' + LP.fmt.data(i.devolucao.em)
           : i.status === 'devolvido' ? 'Retirado em ' + LP.fmt.data(i.devolucao.em)
-          : i.solicitacao.estado === 'aprovada'
+          : i.solicitacao && i.solicitacao.estado === 'aprovada'
             ? (i.solicitacao.tipo === 'reaproveitamento' ? 'Reaproveitamento aprovado' : 'Aprovada') + ': pode buscar na secretaria'
-            : (i.solicitacao.tipo === 'reaproveitamento' ? 'Reaproveitamento pedido ' : 'Pedida ') + LP.fmt.relativo(i.solicitacao.em);
-        return linha(i, txt);
+            : (i.solicitacao && i.solicitacao.tipo === 'reaproveitamento' ? 'Reaproveitamento pedido ' : 'Pedida ') + LP.fmt.relativo(i.solicitacao.em);
+        return linha(i, txt, LP.statusChipUsuario(i, s));
       }).join('') + '</div>' : '<p class="muted pad">Você ainda não solicitou nenhum item.</p>') +
       (recusas.length ? '<h3 class="section-title">Solicitações recusadas</h3><div class="rows">' + recusas.map(function (x) {
         const dt = x.recusa.recusadaEm || x.recusa.em;
