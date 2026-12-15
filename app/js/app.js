@@ -12,6 +12,7 @@
     ['u', /^item\/([\w-]+)$/, 'item'],
     ['u', /^cadastrar$/, 'cadastrar'],
     ['u', /^cadastrado\/([\w-]+)$/, 'cadastrado'],
+    ['u', /^editar\/([\w-]+)$/, 'editar'],
     ['u', /^abandonados$/, 'abandonados'],
     ['u', /^perfil$/, 'perfil'],
     ['g', /^secretaria\/solicitacoes$/, 'g_solicitacoes'],
@@ -344,7 +345,7 @@
     }
   });
 
-  const FORM_VIEWS = { login: 1, cadastrar: 1, g_editar: 1, g_devolucao: 1, g_destinacao: 1, g_config: 1 };
+  const FORM_VIEWS = { login: 1, cadastrar: 1, editar: 1, g_editar: 1, g_devolucao: 1, g_destinacao: 1, g_config: 1 };
 
   function podeRenderEmSegundoPlano() {
     if ($modal.classList.contains('open')) return false;

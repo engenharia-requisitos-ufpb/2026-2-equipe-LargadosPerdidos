@@ -790,6 +790,14 @@
     const ehAband = it.status === 'abandonado' || !!(it.solicitacao && it.solicitacao.statusOrigem === 'abandonado');
     const ehReap = ehAband || !!(it.solicitacao && it.solicitacao.tipo === 'reaproveitamento');
     const voltar = ehAband ? '#/abandonados' : '#/catalogo';
+    const podeEditarAutor = LP.podeEditarProprioItem(it, s);
+    const editHref = (s && s.perfil === 'gestor') ? ('#/secretaria/editar/' + it.id) : ('#/editar/' + it.id);
+    const ownerBar = podeEditarAutor
+      ? '<div class="notice notice-info detail-owner-bar">' +
+        '<div><strong>Você cadastrou este item</strong><p>Enquanto ele estiver disponível, você pode corrigir os dados ou fotos.</p></div>' +
+        '<a class="btn btn-ghost btn-sm" href="' + editHref + '">' + I('edit', 15) + 'Editar cadastro</a>' +
+        '</div>'
+      : '';
 
     let aviso = '';
     if (minha) {
@@ -834,6 +842,7 @@
       '<div class="detail-info">' +
       '<div class="detail-head"><h2>' + E(it.nome) + '</h2>' + LP.statusChipUsuario(it, s) + '</div>' +
       aviso +
+      ownerBar +
       '<p class="detail-desc">' + E(it.descricao) + '</p>' +
       '<dl class="facts">' +
       '<div><dt>' + I('pin', 18) + 'Onde foi achado</dt><dd>' + E(it.local) + '</dd></div>' +
@@ -1112,6 +1121,232 @@
     return screen(header('Cadastro concluído', { back: '#/catalogo' }) + body, { tabs: 'cadastrar' });
   };
 
+  /* ---------- 4b · Editar próprio item (Issue #40, RF06, RF02) ---------- */
+  LP.userEditDraft = LP.userEditDraft || {};
+
+  function toLocalInputUser(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+
+  function capturarUserEdit(form) {
+    const f = form.elements;
+    const cat = (form.querySelector('[name=categoria]:checked') || {}).value;
+    Object.assign(LP.userEditDraft, {
+      id: form.dataset.id,
+      nome: f.nome.value,
+      descricao: f.descricao.value,
+      local: f.local.value,
+      achadoEm: f.achadoEm.value,
+      categoria: cat,
+      sensivel: cat === 'documentos' ? true : f.sensivel.checked
+    });
+  }
+
+  LP.views.editar = function (p) {
+    const s = LP.store.state.sessao;
+    if (!s) {
+      return screen(header('Editar item', { back: '#/perfil' }) + '<div class="m-body"><div class="empty">' +
+        '<img src="assets/mascote.webp" alt="" width="110" height="110"><h3>Entre para editar</h3>' +
+        '<p>Você precisa estar autenticado para editar um item que cadastrou.</p>' +
+        '<a class="btn btn-primary" href="#/login" data-action="login-then" data-next="#/editar/' + E(p.id) + '">Entrar</a></div></div>', { tabs: 'perfil' });
+    }
+    const it = p.id && LP.store.item(p.id);
+    if (!it) {
+      return screen(header('Item não encontrado', { back: '#/perfil' }) + '<div class="m-body"><div class="empty">' +
+        '<img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Cadastro não encontrado</h3>' +
+        '<p>Esse código não existe ou foi removido pela secretaria.</p>' +
+        '<a class="btn btn-primary" href="#/perfil">Voltar ao perfil</a></div></div>', { tabs: 'perfil' });
+    }
+    if (!LP.ehMeuCadastro(it, s)) {
+      return screen(header('Edição indisponível', { back: '#/item/' + it.id }) + '<div class="m-body"><div class="empty">' +
+        '<img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Acesso restrito ao autor</h3>' +
+        '<p>Você só pode editar itens cadastrados por você.</p>' +
+        '<a class="btn btn-primary" href="#/item/' + E(it.id) + '">Ver detalhes do item</a></div></div>', { tabs: 'perfil' });
+    }
+    if (it.status !== 'disponivel') {
+      const statusNome = (LP.STATUS[it.status] && LP.STATUS[it.status].nome) || it.status;
+      return screen(header('Edição bloqueada', { back: '#/perfil' }) + '<div class="m-body"><div class="empty">' +
+        '<img src="assets/mascote.webp" alt="" width="96" height="96"><h3>Item não pode mais ser editado</h3>' +
+        '<p>O item <b>' + E(it.nome) + '</b> está com status <b>' + E(statusNome) + '</b>. Apenas itens disponíveis podem ser editados pelo autor.</p>' +
+        '<div class="success-actions"><a class="btn btn-primary" href="#/item/' + E(it.id) + '">Ver detalhes do item</a>' +
+        '<a class="btn btn-ghost" href="#/perfil">Voltar ao perfil</a></div></div></div>', { tabs: 'perfil' });
+    }
+
+    if (LP.userEditDraft.id !== it.id) {
+      const fotosAtuais = LP.itemFotos(it).slice();
+      LP.userEditDraft = {
+        id: it.id,
+        nome: it.nome,
+        categoria: it.categoria,
+        descricao: it.descricao,
+        local: it.local,
+        achadoEm: toLocalInputUser(it.achadoEm),
+        foto: fotosAtuais[0] || null,
+        fotos: fotosAtuais,
+        sensivel: !!it.sensivel || it.categoria === 'documentos'
+      };
+    }
+
+    const d = LP.userEditDraft;
+    const ehDoc = d.categoria === 'documentos';
+    const sensivel = ehDoc || !!d.sensivel;
+    const agora = toLocalInputUser(new Date().toISOString());
+    const fotoBloco = sensivel
+      ? '<div class="notice notice-wait" data-lgpd-fotos>' + I('eyeOff', 18) + '<div><strong>Fotos ocultadas por privacidade (LGPD)</strong><p>Itens sensíveis ou da categoria Documentos não exibem fotos no catálogo público. Nenhuma foto pública será mantida ao salvar.</p></div></div>'
+      : LP.renderFotosInput(Array.isArray(d.fotos) ? d.fotos : (d.foto ? [d.foto] : []), {
+          inputName: 'u-edit-foto',
+          removeAction: 'u-edit-remover-foto',
+          coverAction: 'u-edit-capa-foto',
+          title: d.nome || 'Foto do item'
+        });
+
+    const body = header('Editar ' + E(it.id), { back: '#/perfil', sub: 'Item cadastrado por você' }) +
+      '<form class="m-body form" data-form="u-editar-item" data-id="' + E(it.id) + '" novalidate>' +
+      '<div class="page-head"><div><h2>Editar item ' + E(it.id) + '</h2><p>Corrija os dados ou fotos enquanto o item ainda está disponível.</p></div></div>' +
+      fotoBloco +
+      '<label class="field"><span>Nome do item <em>*</em></span><input name="nome" maxlength="60" placeholder="Ex.: Garrafa térmica azul" value="' + E(d.nome || '') + '" required></label>' +
+      '<fieldset class="field"><legend>Categoria <em>*</em></legend><div class="cat-grid">' +
+      LP.categorias().map(function (c) {
+        return '<label class="cat-opt" style="--tile:' + c.cor + ';--ink-tile:' + c.tinta + '"><input type="radio" name="categoria" value="' + E(c.id) + '" data-input="u-edit-cat"' + (d.categoria === c.id ? ' checked' : '') + ' required>' +
+          '<span>' + I(LP.catIcon(c.id), 22) + E(c.nome) + '</span></label>';
+      }).join('') + '</div></fieldset>' +
+      '<label class="field"><span>Descrição <em>*</em></span><textarea name="descricao" rows="3" maxlength="280" placeholder="Cor, marca, detalhes que ajudam o dono a reconhecer" required>' + E(d.descricao || '') + '</textarea></label>' +
+      '<label class="field"><span>Onde achou <em>*</em></span><select name="local" required><option value="">Escolha o local</option>' +
+      opcoesLocais(d.local) + '</select></label>' +
+      '<label class="field"><span>Quando achou <em>*</em></span><input type="datetime-local" name="achadoEm" max="' + agora + '" value="' + E(d.achadoEm || agora) + '" required></label>' +
+      (ehDoc
+        ? '<div class="notice notice-wait" data-lgpd-doc>' + I('shield', 18) + '<div><strong>Proteção LGPD para documentos</strong><p>Documentos pessoais (RG, CPF, CNH, crachás, cartões) não podem ter foto exposta no catálogo público. A ocultação da foto permanece ativa automaticamente.</p></div></div>'
+        : '') +
+      '<label class="check"><input type="checkbox" name="sensivel" data-input="u-edit-sensivel"' + (sensivel ? ' checked' : '') + (ehDoc ? ' disabled' : '') + '><span><b>Item de valor ou com dados pessoais</b><small>A foto não aparece no catálogo público, só a descrição.</small></span></label>' +
+      '<div class="notice notice-info">' + I('history', 18) + '<p>As alterações atualizam o catálogo imediatamente e ficam registradas no histórico da secretaria. Para remover um cadastro duplicado, procure a secretaria.</p></div>' +
+      '<p class="form-error" data-error hidden></p>' +
+      '<div class="form-actions">' +
+      '<a class="btn btn-ghost" href="#/perfil" data-action="u-cancelar-editar">Cancelar</a>' +
+      '<button class="btn btn-primary" type="submit">' + I('check', 18) + 'Salvar alterações</button>' +
+      '</div>' +
+      '</form>';
+    return screen(body, { tabs: 'perfil' });
+  };
+
+  LP.inputs['u-edit-cat'] = function (el) {
+    const form = el.form || (el.closest && el.closest('form'));
+    if (form) capturarUserEdit(form);
+    LP.userEditDraft.categoria = el.value;
+    if (el.value === 'documentos') LP.userEditDraft.sensivel = true;
+    LP.render();
+  };
+
+  LP.inputs['u-edit-sensivel'] = function (el) {
+    const form = el.form || (el.closest && el.closest('form'));
+    if (form) capturarUserEdit(form);
+    LP.userEditDraft.sensivel = LP.userEditDraft.categoria === 'documentos' ? true : !!el.checked;
+    LP.render();
+  };
+
+  LP.inputs['u-edit-foto'] = function (el) {
+    if (!el.files || !el.files.length) return;
+    const form = el.form || el.closest('form');
+    if (form) capturarUserEdit(form);
+    if (!Array.isArray(LP.userEditDraft.fotos)) LP.userEditDraft.fotos = LP.userEditDraft.foto ? [LP.userEditDraft.foto] : [];
+    LP.adicionarFotosArquivos(el.files, LP.userEditDraft, function () { LP.render(); });
+    el.value = '';
+  };
+
+  LP.actions['u-edit-remover-foto'] = function (el) {
+    const form = el.closest('form');
+    if (form) capturarUserEdit(form);
+    if (!Array.isArray(LP.userEditDraft.fotos)) LP.userEditDraft.fotos = LP.userEditDraft.foto ? [LP.userEditDraft.foto] : [];
+    const idx = Number(el.dataset.idx);
+    if (idx >= 0 && idx < LP.userEditDraft.fotos.length) LP.userEditDraft.fotos.splice(idx, 1);
+    else LP.userEditDraft.fotos = [];
+    LP.userEditDraft.foto = LP.userEditDraft.fotos[0] || null;
+    LP.render();
+  };
+
+  LP.actions['u-edit-capa-foto'] = function (el) {
+    const form = el.closest('form');
+    if (form) capturarUserEdit(form);
+    const idx = Number(el.dataset.idx);
+    if (!Array.isArray(LP.userEditDraft.fotos) || !(idx > 0 && idx < LP.userEditDraft.fotos.length)) return;
+    const chosen = LP.userEditDraft.fotos.splice(idx, 1)[0];
+    LP.userEditDraft.fotos.unshift(chosen);
+    LP.userEditDraft.foto = LP.userEditDraft.fotos[0] || null;
+    LP.render();
+  };
+
+  LP.actions['u-cancelar-editar'] = function () {
+    LP.userEditDraft = {};
+  };
+
+  LP.forms['u-editar-item'] = async function (form) {
+    capturarUserEdit(form);
+    const d = LP.userEditDraft, err = form.querySelector('[data-error]');
+    const btn = form.querySelector('[type=submit]');
+    const faltando = [];
+    if (!d.nome || !d.nome.trim()) faltando.push('nome');
+    if (!d.categoria) faltando.push('categoria');
+    if (!d.descricao || !d.descricao.trim()) faltando.push('descrição');
+    if (!d.local) faltando.push('local');
+    if (!d.achadoEm) faltando.push('data');
+    form.querySelectorAll('.invalid').forEach(function (n) { n.classList.remove('invalid'); });
+    if (faltando.length) {
+      err.textContent = 'Falta preencher: ' + faltando.join(', ') + '.';
+      err.hidden = false;
+      ['nome', 'descricao', 'local', 'achadoEm'].forEach(function (n) {
+        if (form.elements[n] && !form.elements[n].value.trim()) form.elements[n].classList.add('invalid');
+      });
+      return;
+    }
+    const dataAchado = new Date(d.achadoEm);
+    if (isNaN(dataAchado.getTime())) {
+      err.textContent = 'Informe uma data e hora válidas.';
+      err.hidden = false;
+      if (form.elements.achadoEm) form.elements.achadoEm.classList.add('invalid');
+      return;
+    }
+    if (dataAchado.getTime() > Date.now() + 60000) {
+      err.textContent = 'A data e hora em que o item foi achado não pode estar no futuro.';
+      err.hidden = false;
+      if (form.elements.achadoEm) form.elements.achadoEm.classList.add('invalid');
+      return;
+    }
+    err.hidden = true;
+    const itemId = form.dataset.id;
+    const htmlBtn = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+    try {
+      const sensivel = !!d.sensivel || d.categoria === 'documentos';
+      const fotosEnvio = sensivel ? [] : (Array.isArray(d.fotos) ? d.fotos.slice() : (d.foto ? [d.foto] : []));
+      await LP.store.editarProprioItem(itemId, {
+        nome: d.nome.trim(),
+        categoria: d.categoria,
+        descricao: d.descricao.trim(),
+        local: d.local,
+        achadoEm: dataAchado.toISOString(),
+        foto: fotosEnvio[0] || null,
+        fotos: fotosEnvio,
+        sensivel: sensivel
+      });
+      LP.userEditDraft = {};
+      LP.toast('Cadastro atualizado.');
+      LP.go('#/item/' + itemId);
+    } catch (e) {
+      try { await LP.store.sync(); } catch (_) { /* mantém último estado conhecido */ }
+      const atual = LP.store.item(itemId);
+      if (atual && atual.status !== 'disponivel') {
+        LP.userEditDraft = {};
+        LP.toast('Este item não está mais disponível para edição.', 'error');
+        LP.go('#/item/' + itemId);
+        return;
+      }
+      if (btn) { btn.disabled = false; btn.innerHTML = htmlBtn; }
+      err.textContent = (e && e.message) || 'Não foi possível salvar as alterações.';
+      err.hidden = false;
+    }
+  };
+
   /* ---------- 5 · Catálogo de abandonados (RF18, RF19, RNF04) ---------- */
   function itensAbandonadosBase() {
     return LP.store.state.itens.filter(function (i) {
@@ -1255,9 +1490,19 @@
     recusas.sort(function (a, b) {
       return new Date(b.recusa.recusadaEm || b.recusa.em) - new Date(a.recusa.recusadaEm || a.recusa.em);
     });
-    const cadastrados = st.itens.filter(function (i) { return i.cadastradoPor && i.cadastradoPor.matricula === s.matricula; });
+    const cadastrados = st.itens.filter(function (i) { return LP.ehMeuCadastro(i, s); });
     function linha(i, extra, chip) {
       return '<a class="row-link" href="#/item/' + i.id + '">' + LP.thumb(i, 'sm') + '<div><strong>' + E(i.nome) + '</strong><span>' + extra + '</span></div>' + (chip || LP.statusChip(i.status)) + '</a>';
+    }
+    function linhaCadastrado(i) {
+      const extra = i.id + ' · ' + LP.fmt.relativo(i.entrada);
+      if (!LP.podeEditarProprioItem(i, s)) return linha(i, extra);
+      const hrefEditar = s.perfil === 'gestor' ? ('#/secretaria/editar/' + i.id) : ('#/editar/' + i.id);
+      return '<div class="row-item">' +
+        '<a class="row-link row-link-main" href="#/item/' + i.id + '">' + LP.thumb(i, 'sm') + '<div><strong>' + E(i.nome) + '</strong><span>' + extra + '</span></div></a>' +
+        '<div class="row-item-end">' + LP.statusChip(i.status) +
+        '<a class="icon-btn icon-btn-box row-edit-btn" href="' + hrefEditar + '" title="Editar ' + E(i.id) + '" aria-label="Editar ' + E(i.nome) + '">' + I('edit', 16) + '</a>' +
+        '</div></div>';
     }
     const body = header('Perfil', { nav: 'perfil' }) +
       '<div class="m-body">' +
@@ -1281,7 +1526,7 @@
           '<span class="chip st-old">Recusada</span></a>';
       }).join('') + '</div>' : '') +
       '<h3 class="section-title">Itens que cadastrei</h3>' +
-      (cadastrados.length ? '<div class="rows">' + cadastrados.map(function (i) { return linha(i, i.id + ' · ' + LP.fmt.relativo(i.entrada)); }).join('') + '</div>'
+      (cadastrados.length ? '<div class="rows">' + cadastrados.map(linhaCadastrado).join('') + '</div>'
         : '<p class="muted pad">Nenhum item cadastrado por você.</p>') +
       '<div class="lgpd">' + I('shield', 18) + '<p><b>Seus dados (LGPD).</b> Guardamos só nome, matrícula e e-mail, para registrar quem cadastrou, pediu ou retirou um item. Apenas a secretaria vê esses dados, e eles são apagados ao fim do prazo de retenção.</p></div>' +
       (s.perfil === 'gestor' ? '<a class="btn btn-primary btn-block" href="#/secretaria/solicitacoes">' + I('shield', 18) + 'Abrir painel da secretaria</a>' : '') +
@@ -1290,6 +1535,7 @@
     return screen(body, { tabs: 'perfil' });
   };
   LP.actions.sair = async function () {
+    LP.userEditDraft = {};
     await LP.store.sair();
     LP.toast('Você saiu.', 'info');
     LP.go('#/catalogo');

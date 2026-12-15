@@ -190,6 +190,9 @@
     if (/rate limit/i.test(raw)) return 'Muitas tentativas seguidas. Aguarde um momento e tente novamente.';
     if (/email not confirmed/i.test(raw)) return 'Confirme seu e-mail antes de entrar.';
     if (/failed to fetch|networkerror|load failed/i.test(raw)) return 'Sem conexão com o servidor. Verifique sua internet e tente novamente.';
+    if (/could not find the function public\.editar_proprio_item/i.test(raw)) {
+      return 'A função editar_proprio_item ainda não foi aplicada no Supabase. Execute a migration SQL antes de salvar.';
+    }
     return raw || 'Erro inesperado ao falar com o servidor.';
   }
 
@@ -220,6 +223,18 @@
   const MAX_FOTOS_ITEM = 5;
   LP.MAX_FOTOS_ITEM = MAX_FOTOS_ITEM;
 
+  /* Autoria do cadastro sem expor cadastrado_por_id de terceiros (Issue #40 / RNF09) */
+  LP.ehMeuCadastro = function (item, sessao) {
+    const s = sessao !== undefined ? sessao : state.sessao;
+    if (!item || !s) return false;
+    if (typeof item.ehMeuCadastro === 'boolean') return item.ehMeuCadastro;
+    return !!(item.cadastradoPor && s.matricula && item.cadastradoPor.matricula === s.matricula);
+  };
+
+  LP.podeEditarProprioItem = function (item, sessao) {
+    return !!(item && item.status === 'disponivel' && LP.ehMeuCadastro(item, sessao));
+  };
+
   function mapItem(row, aud, recusasList, imagensList, sessao) {
     const g = !!(sessao && sessao.perfil === 'gestor');
     const fotos = row.sensivel
@@ -240,6 +255,7 @@
       fotos: fotos,
       sensivel: !!row.sensivel,
       status: row.status,
+      ehMeuCadastro: !!(sessao && row.cadastrado_por_id === sessao.id),
       cadastradoPor: null,
       log: (g && aud && Array.isArray(aud.log)) ? aud.log : []
     };
@@ -707,6 +723,37 @@
         : (dados.foto !== undefined ? (dados.foto ? [dados.foto] : []) : (atual && Array.isArray(atual.fotos) ? atual.fotos : []));
       const fotosUrls = await uploadFotos(fotosInput, sensivel);
       const res = await sb.rpc('editar_item', {
+        p_item_id: id,
+        p_nome: dados.nome,
+        p_categoria: dados.categoria,
+        p_descricao: dados.descricao,
+        p_local: dados.local,
+        p_achado_em: dados.achadoEm,
+        p_foto: fotosUrls[0] || null,
+        p_sensivel: sensivel,
+        p_fotos: fotosUrls
+      });
+      if (res.error) throw new Error(traduzirErro(res.error));
+      await sync();
+      return find(id);
+    },
+
+    /* RF06 (evolução Issue #40): edição pelo próprio autor enquanto o item estiver Disponível */
+    editarProprioItem: async function (id, dados) {
+      if (!state.sessao) throw new Error('Entre na sua conta para editar o item.');
+      const atual = find(id);
+      if (atual && !LP.ehMeuCadastro(atual, state.sessao)) {
+        throw new Error('Você só pode editar itens cadastrados por você.');
+      }
+      if (atual && atual.status !== 'disponivel') {
+        throw new Error('Só é possível editar itens que ainda estão disponíveis.');
+      }
+      const sensivel = !!dados.sensivel || dados.categoria === 'documentos';
+      const fotosInput = Array.isArray(dados.fotos)
+        ? dados.fotos
+        : (dados.foto !== undefined ? (dados.foto ? [dados.foto] : []) : (atual && Array.isArray(atual.fotos) ? atual.fotos : []));
+      const fotosUrls = await uploadFotos(fotosInput, sensivel);
+      const res = await sb.rpc('editar_proprio_item', {
         p_item_id: id,
         p_nome: dados.nome,
         p_categoria: dados.categoria,
